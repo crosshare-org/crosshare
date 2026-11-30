@@ -52,7 +52,11 @@ import {
   isMetaSolution,
   logAsyncErrors,
 } from '../../lib/utils.js';
-import { CluedEntry, addClues, fromCells } from '../../lib/viewableGrid.js';
+import {
+  ViewableEntry,
+  addClues,
+  fromCells,
+} from '../../lib/viewableGrid.js';
 import styles from './editPuzzle.module.css';
 
 export const getServerSideProps = withTranslation(() => {
@@ -155,15 +159,89 @@ const clueFieldForDirection = (
   }
 };
 
+function clueForEntry(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry
+): string | undefined {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = (dbPuzzle[texts] as string[] | undefined) ?? [];
+  const numArr = (dbPuzzle[nums] as number[] | undefined) ?? [];
+  const idx = numArr.indexOf(entry.labelNumber);
+  return idx >= 0 ? textArr[idx] : undefined;
+}
+
+async function writeClueArrays(
+  puzzleId: string,
+  direction: Direction,
+  next: { texts: string[]; nums: number[] }
+) {
+  const { texts, nums } = clueFieldForDirection(direction);
+  if (next.texts.length === 0) {
+    // Drop empty diagonal arrays entirely; keep Across/Down as empty arrays.
+    if (
+      direction === Direction.Diagonal ||
+      direction === Direction.DiagonalDownLeft
+    ) {
+      await updateDoc(getDocRef('c', puzzleId), {
+        [texts]: deleteField(),
+        [nums]: deleteField(),
+      });
+      return;
+    }
+  }
+  await updateDoc(getDocRef('c', puzzleId), {
+    [texts]: next.texts,
+    [nums]: next.nums,
+  });
+}
+
+function upsertClue(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry,
+  clue: string
+): { texts: string[]; nums: number[] } {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
+  const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
+  const idx = numArr.indexOf(entry.labelNumber);
+  if (idx >= 0) {
+    textArr[idx] = clue;
+  } else {
+    let insertAt = numArr.findIndex((n) => n > entry.labelNumber);
+    if (insertAt < 0) {
+      insertAt = numArr.length;
+    }
+    numArr.splice(insertAt, 0, entry.labelNumber);
+    textArr.splice(insertAt, 0, clue);
+  }
+  return { texts: textArr, nums: numArr };
+}
+
+function removeClue(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry
+): { texts: string[]; nums: number[] } {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
+  const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
+  const idx = numArr.indexOf(entry.labelNumber);
+  if (idx >= 0) {
+    textArr.splice(idx, 1);
+    numArr.splice(idx, 1);
+  }
+  return { texts: textArr, nums: numArr };
+}
+
 const ClueRow = (props: {
   puzzleId: string;
   dbPuzzle: DBPuzzleT;
-  entry: CluedEntry;
+  entry: ViewableEntry;
 }) => {
+  const existing = clueForEntry(props.dbPuzzle, props.entry);
+  const isSkipped = existing === undefined;
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const [value, setValue] = useState(props.entry.clue);
+  const [draft, setDraft] = useState(existing ?? '');
   const word = props.entry.completedWord;
   if (word === null) {
     throw new Error("shouldn't ever get here");
@@ -171,26 +249,29 @@ const ClueRow = (props: {
 
   async function handleSubmit(e: React.SyntheticEvent) {
     e.preventDefault();
-    const toSubmit = value.trim();
+    const toSubmit = draft.trim();
     if (toSubmit.length === 0) {
       return;
     }
     setSubmitting(true);
-    const { texts, nums } = clueFieldForDirection(props.entry.direction);
-    const textArr = (props.dbPuzzle[texts] as string[] | undefined) ?? [];
-    const numArr = (props.dbPuzzle[nums] as number[] | undefined) ?? [];
-    const update: Record<string, string[]> = {
-      [texts]: textArr.map((v, i) => {
-        if (numArr[i] === props.entry.labelNumber) {
-          return toSubmit;
-        }
-        return v;
-      }),
-    };
-    await updateDoc(getDocRef('c', props.puzzleId), update).then(() => {
-      setSubmitting(false);
+    const next = upsertClue(props.dbPuzzle, props.entry, toSubmit);
+    await writeClueArrays(props.puzzleId, props.entry.direction, next);
+    setSubmitting(false);
+    setEditing(false);
+  }
+
+  async function handleSkipToggle(checked: boolean) {
+    setSubmitting(true);
+    if (checked) {
+      const next = removeClue(props.dbPuzzle, props.entry);
+      await writeClueArrays(props.puzzleId, props.entry.direction, next);
       setEditing(false);
-    });
+      setDraft('');
+    } else {
+      setDraft(existing ?? '');
+      setEditing(true);
+    }
+    setSubmitting(false);
   }
 
   return (
@@ -205,7 +286,9 @@ const ClueRow = (props: {
         </label>
       </td>
       <td className="paddingBottom1em">
-        {editing ? (
+        {isSkipped && !editing ? (
+          <em>Intentionally blank — no clue published</em>
+        ) : editing ? (
           <form
             className={styles.editForm}
             onSubmit={logAsyncErrors(handleSubmit)}
@@ -215,40 +298,40 @@ const ClueRow = (props: {
               type="text"
               className={styles.clueInput}
               placeholder="Enter a clue"
-              value={value}
-              updateValue={setValue}
+              value={draft}
+              updateValue={setDraft}
               maxLength={MAX_STRING_LENGTH}
               spellCheck="true"
             />
             <LengthView
               maxLength={MAX_STRING_LENGTH}
-              value={value}
+              value={draft}
               hideUntilWithin={30}
             />
             <Button
               type="submit"
               text="Save"
-              disabled={submitting || !value.trim()}
+              disabled={submitting || !draft.trim()}
             />
             <Button
               boring={true}
               className="marginLeft0-5em"
               onClick={() => {
                 setEditing(false);
-                setValue(props.entry.clue);
+                setDraft(existing ?? '');
               }}
               text="Cancel"
             />
           </form>
         ) : (
           <>
-            {props.entry.clue.startsWith('!#') ? (
-              <span>{removeClueSpecials(props.entry.clue)}</span>
+            {(existing ?? '').startsWith('!#') ? (
+              <span>{removeClueSpecials(existing ?? '')}</span>
             ) : (
               <Markdown
                 className={styles.preview}
-                hast={props.entry.clueHast}
-                noRefs={props.entry.clue.startsWith('!@')}
+                hast={markdownToHast({ text: existing ?? '', inline: true })}
+                noRefs={(existing ?? '').startsWith('!@')}
                 inline={true}
               />
             )}
@@ -257,11 +340,25 @@ const ClueRow = (props: {
               text="edit"
               title={`Edit ${word}`}
               onClick={() => {
+                setDraft(existing ?? '');
                 setEditing(true);
               }}
             />
           </>
         )}
+      </td>
+      <td className={styles.skipCell}>
+        <label className={styles.skipLabel}>
+          <input
+            type="checkbox"
+            checked={isSkipped && !editing}
+            disabled={submitting}
+            onChange={logAsyncErrors(async (e) => {
+              await handleSkipToggle(e.target.checked);
+            })}
+          />{' '}
+          Intentionally Blank
+        </label>
       </td>
     </tr>
   );
@@ -274,27 +371,30 @@ const PuzzleEditor = ({
   puzzle: PuzzleResult;
   dbPuzzle: DBPuzzleT;
 }) => {
-  const grid = useMemo(() => {
-    return addClues(
-      fromCells({
-        mapper: (e) => e,
-        width: puzzle.size.cols,
-        height: puzzle.size.rows,
-        cells: puzzle.grid,
-        allowBlockEditing: false,
-        cellStyles: new Map<string, Set<number>>(
-          Object.entries(puzzle.cellStyles).map(([k, v]) => [k, new Set(v)])
-        ),
-        vBars: new Set(puzzle.vBars),
-        hBars: new Set(puzzle.hBars),
-        hidden: new Set(puzzle.hidden),
-        diagonals: puzzle.diagonals,
-      }),
-      puzzle.clues,
-      (c: string) => markdownToHast({ text: c, inline: true })
-    );
+  const [togglingDiagonals, setTogglingDiagonals] = useState(false);
+  const allEntriesGrid = useMemo(() => {
+    return fromCells({
+      mapper: (e) => e,
+      width: puzzle.size.cols,
+      height: puzzle.size.rows,
+      cells: puzzle.grid,
+      allowBlockEditing: false,
+      cellStyles: new Map<string, Set<number>>(
+        Object.entries(puzzle.cellStyles).map(([k, v]) => [k, new Set(v)])
+      ),
+      vBars: new Set(puzzle.vBars),
+      hBars: new Set(puzzle.hBars),
+      hidden: new Set(puzzle.hidden),
+      diagonals: puzzle.diagonals,
+    });
   }, [puzzle]);
-  const clueRows = grid.entries
+  const cluedGrid = useMemo(() => {
+    return addClues(allEntriesGrid, puzzle.clues, (c: string) =>
+      markdownToHast({ text: c, inline: true })
+    );
+  }, [allEntriesGrid, puzzle.clues]);
+  const clueRows = allEntriesGrid.entries
+    .filter((e) => e.completedWord)
     .sort((e1, e2) =>
       e1.direction === e2.direction
         ? e1.labelNumber - e2.labelNumber
@@ -303,7 +403,7 @@ const PuzzleEditor = ({
     .map((e) => (
       <ClueRow
         puzzleId={puzzle.id}
-        key={e.completedWord ?? ''}
+        key={`${e.direction}-${e.labelNumber}-${e.completedWord}`}
         entry={e}
         dbPuzzle={dbPuzzle}
       />
@@ -363,7 +463,7 @@ const PuzzleEditor = ({
 
   return (
     <>
-      <GridContext.Provider value={grid}>
+      <GridContext.Provider value={cluedGrid}>
         <Head>
           <title>{`Editing | ${puzzle.title} | Crosshare`}</title>
         </Head>
@@ -385,6 +485,29 @@ const PuzzleEditor = ({
             }
           />
           <h3>Clues</h3>
+          <label className={styles.diagonalToggle}>
+            <input
+              type="checkbox"
+              checked={puzzle.diagonals}
+              disabled={togglingDiagonals}
+              onChange={logAsyncErrors(async (e) => {
+                setTogglingDiagonals(true);
+                if (e.target.checked) {
+                  await updateDoc(getDocRef('c', puzzle.id), { dg: true });
+                } else {
+                  await updateDoc(getDocRef('c', puzzle.id), {
+                    dg: deleteField(),
+                    dac: deleteField(),
+                    dan: deleteField(),
+                    dlc: deleteField(),
+                    dln: deleteField(),
+                  });
+                }
+                setTogglingDiagonals(false);
+              })}
+            />{' '}
+            Enable diagonal clues
+          </label>
           <table className="width100">
             <tbody>{clueRows}</tbody>
           </table>

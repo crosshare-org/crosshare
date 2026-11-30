@@ -14,6 +14,38 @@
   text-align: right;
 }
 
+.skipCell {
+  width: 1px;
+  padding-right: 0.5em;
+  padding-bottom: 1em;
+  padding-left: 0.5em;
+
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.skipLabel {
+  cursor: pointer;
+  user-select: none;
+
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+
+  margin-bottom: 0;
+}
+
+.diagonalToggle {
+  cursor: pointer;
+  user-select: none;
+
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+
+  margin-bottom: 1em;
+}
+
 .editForm {
   display: flex;
   flex-wrap: wrap;

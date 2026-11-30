@@ -800,8 +800,13 @@ export const Puzzle = ({
     dirs: Direction[],
     showEntries: boolean,
     includeSharedProps: boolean
-  ) =>
-    dirs.flatMap((dir) => {
+  ) => {
+    // TinyCol only has room for the active clue — don't stack sibling
+    // directions (Across + Diagonal) or the active one gets pushed off-screen.
+    const dirsToShow = showEntries
+      ? dirs
+      : dirs.filter((dir) => dir === state.active.dir);
+    return dirsToShow.flatMap((dir) => {
       const entries = entriesByDirection.get(dir) ?? [];
       if (entries.length === 0) {
         return [];
@@ -837,6 +842,7 @@ export const Puzzle = ({
         />,
       ];
     });
+  };
 
   const leftDirs: Direction[] = [Direction.Across, Direction.Diagonal];
   const rightDirs: Direction[] = [Direction.Down, Direction.DiagonalDownLeft];

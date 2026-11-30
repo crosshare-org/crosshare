@@ -138,6 +138,14 @@ export function directionLabel(dir: Direction): string {
   }
 }
 
+/** Stable key for skipped (intentionally unclued) builder entries. */
+export function entrySkipKey(entry: {
+  direction: Direction;
+  labelNumber: number;
+}): string {
+  return `${entry.direction}:${entry.labelNumber}`;
+}
+
 /** ipuz Direction keys (format-stable; not for UI). */
 export function ipuzDirectionKey(dir: Direction): string {
   switch (dir) {
@@ -507,6 +515,8 @@ const PuzzleInProgressBaseV = t.intersection([
     commentsDisabled: t.boolean,
     symmetry: fromEnum('Symmetry', Symmetry),
     diagonals: t.boolean,
+    /** Intentionally unclued entries, as `${direction}:${labelNumber}` keys. */
+    skippedEntries: t.array(t.string),
   }),
 ]);
 

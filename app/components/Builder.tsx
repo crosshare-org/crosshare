@@ -219,6 +219,7 @@ const initializeState = (props: BuilderProps & AuthProps): BuilderState => {
     userTags: saved?.userTags ?? [],
     symmetry: saved?.symmetry,
     diagonals: saved?.diagonals,
+    skippedEntries: saved?.skippedEntries,
   });
 };
 
@@ -409,6 +410,7 @@ export const Builder = (
       userTags: state.userTags,
       symmetry: state.symmetry,
       diagonals: state.diagonals,
+      skippedEntries: Array.from(state.skippedEntries),
       contestAnswers: state.isContestPuzzle
         ? (state.contestAnswers ?? undefined)
         : undefined,
@@ -438,6 +440,7 @@ export const Builder = (
     state.userTags,
     state.symmetry,
     state.diagonals,
+    state.skippedEntries,
     state.isContestPuzzle,
     state.contestAnswers,
     state.contestHasPrize,
@@ -687,7 +690,8 @@ const PuzDownloadOverlay = (props: {
       props.state.grid.sortedEntries,
       props.state.grid.entries,
       props.state.clues,
-      false
+      false,
+      props.state.skippedEntries
     ),
   };
   const hasBars = props.state.grid.vBars.size || props.state.grid.hBars.size;
@@ -986,7 +990,6 @@ const GridMode = ({
   const builderStateForTopBar = useMemo(
     () => ({
       symmetry: state.symmetry,
-      diagonals: state.diagonals,
       gridIsComplete: state.gridIsComplete,
       hasNoShortWords: state.hasNoShortWords,
       repeats: state.repeats,
@@ -995,7 +998,6 @@ const GridMode = ({
     }),
     [
       state.symmetry,
-      state.diagonals,
       state.gridIsComplete,
       state.hasNoShortWords,
       state.repeats,

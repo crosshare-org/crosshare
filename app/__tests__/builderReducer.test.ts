@@ -6,6 +6,7 @@ import { Timestamp } from '../lib/timestamp.js';
 import { Direction, KeyK, fromKeyString } from '../lib/types.js';
 import {
   PublishAction,
+  SetSkipDirectionAction,
   builderReducer,
   initialBuilderState,
 } from '../reducers/builderReducer.js';
@@ -181,8 +182,7 @@ test('basic publish errors', () => {
   `);
 });
 
-test('publish allows unclued entries when every letter is covered', () => {
-  // Only Across clues; every letter is still covered by an Across entry.
+test('publish errors on missing clues unless skipped', () => {
   const state = {
     ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
       ABC: 'row 1',
@@ -191,20 +191,35 @@ test('publish allows unclued entries when every letter is covered', () => {
     }),
     title: 'Partial clues',
   };
-  const result = builderReducer(state, publish);
+  expect(builderReducer(state, publish).publishErrors).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^Some words are missing clues:/),
+    ])
+  );
+
+  // Skip every Down entry so Across-only cluing is allowed.
+  const skipDowns: SetSkipDirectionAction = {
+    type: 'SETSKIPDIR',
+    direction: Direction.Down,
+    skipped: true,
+  };
+  const withSkips = builderReducer(state, skipDowns);
+  const result = builderReducer(withSkips, publish);
   expect(result.publishErrors).toEqual([]);
   expect(result.toPublish?.ac).toEqual(['row 1', 'row 2', 'row 3']);
   expect(result.toPublish?.dc).toEqual([]);
 });
 
-test('publish errors when some letters are not clued', () => {
+test('publish errors when a required clue is empty', () => {
   const state = {
     ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
       ABC: 'only the top row',
     }),
     title: 'Missing coverage',
   };
-  expect(builderReducer(state, publish).publishErrors).toContain(
-    'Some letters are not clued'
+  expect(builderReducer(state, publish).publishErrors).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^Some words are missing clues:/),
+    ])
   );
 });

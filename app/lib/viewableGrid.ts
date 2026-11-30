@@ -899,6 +899,17 @@ export function addClues<Entry extends ViewableEntry>(
     })
   );
 
+  // Only number cells that start a published clue.
+  const cellLabels = new Map<number, number>();
+  for (const entry of entries) {
+    const startPos = entry.cells[0];
+    if (startPos === undefined) {
+      continue;
+    }
+    const i = startPos.row * grid.width + startPos.col;
+    cellLabels.set(i, entry.labelNumber);
+  }
+
   function mapper(e: Entry): CluedEntry {
     const cluesByDir = clues[e.direction];
     if (cluesByDir === undefined) {
@@ -937,6 +948,7 @@ export function addClues<Entry extends ViewableEntry>(
     mapper: (e) => mapper(grid.mapper(e)),
     clues: rawClues,
     entriesByCell,
+    cellLabels,
     sortedEntries: getSortedEntries(entries),
     entries,
   };

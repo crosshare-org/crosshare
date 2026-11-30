@@ -114,6 +114,10 @@
 }
 
 .listHeader {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+
   display: none;
 
   height: 1.5em;
@@ -171,9 +175,12 @@
     display: none;
   }
 
+  /* Size to content so Across + Diagonal (etc.) share one column scroller. */
   .listWrapper {
     display: unset;
+    flex: 0 0 auto;
     align-items: unset;
+    height: auto !important;
   }
 
   .listHeader {
@@ -181,6 +188,7 @@
   }
 
   .list {
-    max-height: calc(100% - 1.5em);
+    overflow-y: visible;
+    max-height: none;
   }
 }

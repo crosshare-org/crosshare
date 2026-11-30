@@ -19,6 +19,7 @@ import {
   PrefillSquares,
   PuzzleInProgressT,
   Symmetry,
+  entrySkipKey,
 } from '../lib/types.js';
 import {
   ToggleSetting,
@@ -85,6 +86,8 @@ export interface BuilderState extends GridInterfaceState {
   undoIndex: number;
   cluesBackup: Record<string, string[]> | null;
   diagonals: boolean;
+  /** Intentionally unclued entries (`${direction}:${labelNumber}`). */
+  skippedEntries: Set<string>;
 }
 
 function initialBuilderStateFromSaved(
@@ -127,6 +130,7 @@ function initialBuilderStateFromSaved(
     userTags: saved?.userTags ?? [],
     symmetry: saved?.symmetry,
     diagonals: saved?.diagonals,
+    skippedEntries: saved?.skippedEntries,
   });
 }
 
@@ -157,6 +161,7 @@ export function initialBuilderState({
   userTags,
   symmetry,
   diagonals,
+  skippedEntries,
 }: {
   id: string | null;
   width: number;
@@ -184,6 +189,7 @@ export function initialBuilderState({
   userTags: string[];
   symmetry?: Symmetry;
   diagonals?: boolean;
+  skippedEntries?: string[];
 }) {
   const styles = new Map<string, Set<number>>();
   Object.entries(cellStyles).forEach(([name, cells]) => {
@@ -250,6 +256,7 @@ export function initialBuilderState({
     undoHistory: [fromCells(initialGrid)],
     undoIndex: 0,
     cluesBackup: null,
+    skippedEntries: new Set(skippedEntries ?? []),
   });
 }
 
@@ -293,6 +300,26 @@ export interface SetClueAction extends PuzzleAction {
 }
 function isSetClueAction(action: PuzzleAction): action is SetClueAction {
   return action.type === 'SETCLUE';
+}
+
+export interface SetSkipAction extends PuzzleAction {
+  type: 'SETSKIP';
+  key: string;
+  skipped: boolean;
+}
+function isSetSkipAction(action: PuzzleAction): action is SetSkipAction {
+  return action.type === 'SETSKIP';
+}
+
+export interface SetSkipDirectionAction extends PuzzleAction {
+  type: 'SETSKIPDIR';
+  direction: Direction;
+  skipped: boolean;
+}
+function isSetSkipDirectionAction(
+  action: PuzzleAction
+): action is SetSkipDirectionAction {
+  return action.type === 'SETSKIPDIR';
 }
 
 export interface SetTitleAction extends PuzzleAction {
@@ -560,7 +587,8 @@ export function getClueProps(
   sortedEntries: number[],
   entries: ViewableEntry[],
   clues: Record<string, string[]>,
-  requireComplete: boolean
+  requireComplete: boolean,
+  skippedEntries: Set<string> = new Set<string>()
 ) {
   const ac: string[] = [];
   const an: number[] = [];
@@ -572,9 +600,10 @@ export function getClueProps(
   const dln: number[] = [];
 
   forEachCluedEntry(sortedEntries, entries, clues, (e, clueString) => {
+    if (skippedEntries.has(entrySkipKey(e))) {
+      return;
+    }
     if (requireComplete && !clueString.trim()) {
-      // Unclued entries are allowed so long as every letter is covered by
-      // some other clued entry (checked at publish time).
       return;
     }
     if (requireComplete && !e.completedWord) {
@@ -861,6 +890,30 @@ function _builderReducer(
     newVal[action.idx] = action.clue;
     return { ...state, clues: { ...state.clues, [action.word]: newVal } };
   }
+  if (isSetSkipAction(action)) {
+    const skippedEntries = new Set(state.skippedEntries);
+    if (action.skipped) {
+      skippedEntries.add(action.key);
+    } else {
+      skippedEntries.delete(action.key);
+    }
+    return { ...state, skippedEntries };
+  }
+  if (isSetSkipDirectionAction(action)) {
+    const skippedEntries = new Set(state.skippedEntries);
+    for (const entry of state.grid.entries) {
+      if (entry.direction !== action.direction || !entry.completedWord) {
+        continue;
+      }
+      const key = entrySkipKey(entry);
+      if (action.skipped) {
+        skippedEntries.add(key);
+      } else {
+        skippedEntries.delete(key);
+      }
+    }
+    return { ...state, skippedEntries };
+  }
   if (isSetTitleAction(action)) {
     return { ...state, title: action.value };
   }
@@ -1060,35 +1113,28 @@ function _builderReducer(
         );
       }
     }
-    // Every letter must belong to at least one clued entry. Individual
-    // Across/Down/Diagonal entries may be left unclued.
-    if (state.gridIsComplete) {
-      const cluedEntryIndexes = new Set<number>();
-      forEachCluedEntry(
-        state.grid.sortedEntries,
-        state.grid.entries,
-        state.clues,
-        (entry, clueString) => {
-          if (clueString.trim()) {
-            cluedEntryIndexes.add(entry.index);
-          }
+    const missingClues: string[] = [];
+    forEachCluedEntry(
+      state.grid.sortedEntries,
+      state.grid.entries,
+      state.clues,
+      (entry, clueString) => {
+        if (!entry.completedWord) {
+          return;
         }
-      );
-      const hasUncluedLetters = state.grid.cells.some((cell, i) => {
-        if (cell === BLOCK || state.grid.hidden.has(i)) {
-          return false;
+        if (state.skippedEntries.has(entrySkipKey(entry))) {
+          return;
         }
-        const crosses = state.grid.entriesByCell[i];
-        if (!crosses) {
-          return true;
+        if (!clueString.trim()) {
+          missingClues.push(entry.completedWord);
         }
-        return !crosses.some(
-          (c) => c.entryIndex !== null && cluedEntryIndexes.has(c.entryIndex)
-        );
-      });
-      if (hasUncluedLetters) {
-        errors.push('Some letters are not clued');
       }
+    );
+    if (missingClues.length) {
+      errors.push(
+        'Some words are missing clues: ' +
+          Array.from(new Set(missingClues)).sort().join(', ')
+      );
     }
 
     if (state.repeats.size > 0) {
@@ -1161,7 +1207,8 @@ function _builderReducer(
         state.grid.sortedEntries,
         state.grid.entries,
         state.clues,
-        true
+        true,
+        state.skippedEntries
       ),
       ...(state.alternates.length && { alts: state.alternates }),
       ...(state.notes && { cn: state.notes }),
