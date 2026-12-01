@@ -114,9 +114,7 @@ const ClueRow = (props: {
             data-testid={props.entry.completedWord + '-' + props.idx + '-input'}
             type="text"
             className="flex1"
-            placeholder={
-              props.skipped ? 'Intentionally blank' : 'Enter a clue'
-            }
+            placeholder={props.skipped ? 'Intentionally blank' : 'Enter a clue'}
             value={props.skipped ? '' : clueText}
             disabled={props.skipped}
             maxLength={MAX_STRING_LENGTH}
