@@ -3,9 +3,10 @@
  */
 
 import { Timestamp } from '../lib/timestamp.js';
-import { Direction, KeyK, fromKeyString } from '../lib/types.js';
+import { Direction, KeyK, entrySkipKey, fromKeyString } from '../lib/types.js';
 import {
   PublishAction,
+  SetSkipAction,
   SetSkipDirectionAction,
   builderReducer,
   initialBuilderState,
@@ -107,6 +108,7 @@ test('short word warning', () => {
   const state = getState(['I', 'D', '.', 'I', 'PAD', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
+      "Some letters are not clued",
       "Some words are only two letters long (ID, II)",
     ]
   `);
@@ -116,6 +118,7 @@ test('isolated cell warning', () => {
   const state = getState(['.', '.', '.', '.', 'A', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
+      "Some letters are not clued",
       "Some cells are isolated and cannot be clued",
     ]
   `);
@@ -206,6 +209,7 @@ test('publish errors on missing clues unless skipped', () => {
   const withSkips = builderReducer(state, skipDowns);
   const result = builderReducer(withSkips, publish);
   expect(result.publishErrors).toEqual([]);
+  expect(result.publishWarnings).not.toContain('Some letters are not clued');
   expect(result.toPublish?.ac).toEqual(['row 1', 'row 2', 'row 3']);
   expect(result.toPublish?.dc).toEqual([]);
 });
@@ -222,4 +226,36 @@ test('publish errors when a required clue is empty', () => {
       expect.stringMatching(/^Some words are missing clues:/),
     ])
   );
+});
+
+test('publish warns when some letters are not covered by any clue', () => {
+  const skipDowns: SetSkipDirectionAction = {
+    type: 'SETSKIPDIR',
+    direction: Direction.Down,
+    skipped: true,
+  };
+  let state = builderReducer(
+    {
+      ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+        ABC: 'only the top row',
+      }),
+      title: 'Unclued letters',
+    },
+    skipDowns
+  );
+  // Intentionally blank every entry except 1A so publish can proceed.
+  for (const entry of state.grid.entries) {
+    if (entry.direction === Direction.Across && entry.completedWord !== 'ABC') {
+      const skip: SetSkipAction = {
+        type: 'SETSKIP',
+        key: entrySkipKey(entry),
+        skipped: true,
+      };
+      state = builderReducer(state, skip);
+    }
+  }
+  const result = builderReducer(state, publish);
+  expect(result.publishErrors).toEqual([]);
+  expect(result.publishWarnings).toContain('Some letters are not clued');
+  expect(result.toPublish).not.toBeNull();
 });

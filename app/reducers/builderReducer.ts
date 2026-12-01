@@ -1137,6 +1137,39 @@ function _builderReducer(
       );
     }
 
+    // Warn (don't block) when some filled cells aren't covered by any published clue.
+    if (state.gridIsComplete) {
+      const cluedEntryIndexes = new Set<number>();
+      forEachCluedEntry(
+        state.grid.sortedEntries,
+        state.grid.entries,
+        state.clues,
+        (entry, clueString) => {
+          if (
+            !state.skippedEntries.has(entrySkipKey(entry)) &&
+            clueString.trim()
+          ) {
+            cluedEntryIndexes.add(entry.index);
+          }
+        }
+      );
+      const hasUncluedLetters = state.grid.cells.some((cell, i) => {
+        if (cell === BLOCK || state.grid.hidden.has(i)) {
+          return false;
+        }
+        const crosses = state.grid.entriesByCell[i];
+        if (!crosses) {
+          return true;
+        }
+        return !crosses.some(
+          (c) => c.entryIndex !== null && cluedEntryIndexes.has(c.entryIndex)
+        );
+      });
+      if (hasUncluedLetters) {
+        warnings.push('Some letters are not clued');
+      }
+    }
+
     if (state.repeats.size > 0) {
       warnings.push(
         'Some words are repeated (' +
