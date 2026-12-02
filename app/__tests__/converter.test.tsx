@@ -55,6 +55,7 @@ function toDBPuzzle(pip: PuzzleInProgressStrictT): DBPuzzleT {
     ...(pip.notes && { cn: pip.notes }),
     ...(pip.vBars?.length && { vb: pip.vBars }),
     ...(pip.hBars?.length && { hb: pip.hBars }),
+    ...(pip.alternates?.length && { alts: pip.alternates }),
   };
   if (pip.cellStyles) {
     puzzle.sty = Object.fromEntries(
@@ -248,6 +249,62 @@ test('test ipuz export writes shade and highlight colors', () => {
       { cell: 0, style: { highlight: true, color: '3498db' } },
     ],
   ]);
+});
+
+test('test ipuz export lists the letters an alternate solution accepts', () => {
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz({
+        ...toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Alternates',
+          notes: null,
+          clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+        }),
+        alts: [{ 0: 'X', 3: 'Y' }, { 0: 'Z' }, { 3: 'D' }],
+      })
+    )
+  ) as { solution: unknown[][] };
+  expect(ipuz.solution).toEqual([
+    [['A', 'X', 'Z'], 'B'],
+    ['C', ['D', 'Y']],
+  ]);
+});
+
+test('test ipuz import reads a square that accepts several letters', () => {
+  const pip = importFile(
+    new TextEncoder().encode(
+      JSON.stringify(
+        tinyIpuz({
+          solution: [
+            [['A', 'X', 'Z'], 'B'],
+            ['C', { value: ['D', 'Y'] }],
+          ],
+        })
+      )
+    )
+  );
+  expect(pip?.grid).toEqual(['A', 'B', 'C', 'D']);
+  // which squares change together isn't in the file: the nth alternate
+  // takes every square's nth extra letter
+  expect(pip?.alternates).toEqual([{ 0: 'X', 3: 'Y' }, { 0: 'Z' }]);
+});
+
+test('test ipuz roundtrip keeps a single alternate solution', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Schrodinger',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    alternates: [{ 1: 'X', 3: 'Y' }],
+  };
+  const back = importFile(exportIpuz(toDBPuzzle(pip)));
+  expect(back?.grid).toEqual(pip.grid);
+  expect(back?.alternates).toEqual(pip.alternates);
 });
 
 function tinyIpuz(overrides: Record<string, unknown> = {}) {
