@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import util from 'util';
 import { exportFile, exportIpuz, importFile } from '../lib/converter.js';
 import { DBPuzzleT } from '../lib/dbtypes.js';
+import { ipuzContest } from '../lib/ipuz.js';
 import { Timestamp } from '../lib/timestamp.js';
 import { PuzzleInProgressStrictT } from '../lib/types.js';
 import { fromCells } from '../lib/viewableGrid.js';
@@ -248,6 +249,44 @@ test('test ipuz export writes shade and highlight colors', () => {
       { cell: 0, style: { highlight: true, color: '3498db' } },
     ],
   ]);
+});
+
+test('test ipuz contest answers wait for the reveal', () => {
+  expect(ipuzContest(undefined, 1000, 2000)).toBeUndefined();
+  expect(ipuzContest([], 1000, 2000)).toBeUndefined();
+  expect(ipuzContest(['META'], 1000, 1000)).toEqual({ answers: ['META'] });
+  expect(ipuzContest(['META'], 1000, 999)).toEqual({
+    revealAfter: new Date(1000),
+  });
+});
+
+test('test ipuz export writes contest answers or when they open', () => {
+  const puzzle = toDBPuzzle({
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+  });
+  const read = (bytes: Uint8Array) =>
+    JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+
+  const plain = read(exportIpuz(puzzle));
+  expect(plain).not.toHaveProperty('answers');
+  expect(plain).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const open = read(exportIpuz(puzzle, { answers: ['META', 'ALT'] }));
+  expect(open.answers).toEqual(['META', 'ALT']);
+  expect(open).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const waiting = read(
+    exportIpuz(puzzle, {
+      revealAfter: new Date(Date.UTC(2026, 10, 21)),
+    })
+  );
+  expect(waiting).not.toHaveProperty('answers');
+  expect(waiting['org.crosshare:revealAfter']).toBe('2026-11-21T00:00:00.000Z');
 });
 
 function tinyIpuz(overrides: Record<string, unknown> = {}) {

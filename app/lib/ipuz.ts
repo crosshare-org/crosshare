@@ -581,7 +581,27 @@ function barredStyle(
   return barred;
 }
 
-export function exportIpuz(puzzle: IpuzExportable): string {
+// A contest (meta) puzzle's answers, as the ipuz export may show them: once
+// its reveal is open, as ipuz's "answers"; before then, only when they open.
+export type IpuzContest = { answers: string[] } | { revealAfter: Date };
+
+/** The contest fields for a puzzle's ipuz, if it is a meta: its answers once
+ * anyone may reveal them (revealAt, ms), else when that will be. */
+export function ipuzContest(
+  answers: string[] | undefined,
+  revealAt: number,
+  now: number
+): IpuzContest | undefined {
+  if (!answers?.length) {
+    return undefined;
+  }
+  return now >= revealAt ? { answers } : { revealAfter: new Date(revealAt) };
+}
+
+export function exportIpuz(
+  puzzle: IpuzExportable,
+  contest?: IpuzContest
+): string {
   const width = puzzle.w;
   const height = puzzle.h;
   const vBars = new Set(puzzle.vb ?? []);
@@ -670,11 +690,21 @@ export function exportIpuz(puzzle: IpuzExportable): string {
       Across: clueEntries(puzzle.an, puzzle.ac),
       Down: clueEntries(puzzle.dn, puzzle.dc),
     },
+    ...(contest && 'answers' in contest && { answers: contest.answers }),
+    // ipuz has no field for an answer still to come; this extension says the
+    // puzzle is a meta and when its answers will be in the file
+    ...(contest &&
+      'revealAfter' in contest && {
+        'org.crosshare:revealAfter': contest.revealAfter.toISOString(),
+      }),
   };
 
   return `${JSON.stringify(ipuz, null, 2)}\n`;
 }
 
-export function exportIpuzFile(puzzle: IpuzExportable): Uint8Array {
-  return new TextEncoder().encode(exportIpuz(puzzle));
+export function exportIpuzFile(
+  puzzle: IpuzExportable,
+  contest?: IpuzContest
+): Uint8Array {
+  return new TextEncoder().encode(exportIpuz(puzzle, contest));
 }

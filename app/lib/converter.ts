@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 import { DBPuzzleT } from './dbtypes.js';
-import { exportIpuzFile, importIpuz, isIpuz } from './ipuz.js';
+import { IpuzContest, exportIpuzFile, importIpuz, isIpuz } from './ipuz.js';
 import {
   ALLOWABLE_GRID_CHARS,
   BLOCK,
@@ -550,8 +550,11 @@ export function exportFile(puzzle: ExportProps): Uint8Array {
   return new PuzWriter().toPuz(puzzle);
 }
 
-export function exportIpuz(puzzle: ExportProps): Uint8Array {
-  return exportIpuzFile(puzzle);
+export function exportIpuz(
+  puzzle: ExportProps,
+  contest?: IpuzContest
+): Uint8Array {
+  return exportIpuzFile(puzzle, contest);
 }
 
 export function importFile(bytes: Uint8Array): PuzzleInProgressStrictT | null {
