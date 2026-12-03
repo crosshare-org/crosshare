@@ -175,8 +175,13 @@ export const ClueList = (props: ClueListProps): React.JSX.Element => {
       />
     );
   });
+  const hasActive = props.entries.some((e) => e.index === props.current);
   return (
-    <div className={styles.listWrapper}>
+    <div
+      className={styles.listWrapper}
+      data-show-entries={props.showEntries}
+      data-has-active={hasActive}
+    >
       <div className={styles.listHeader}>{props.header}</div>
       <div ref={ref} className={styles.list}>
         <ol className="margin0 padding0">{clues}</ol>

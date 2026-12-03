@@ -155,6 +155,12 @@
       height: 100%;
     }
   }
+
+  /* TinyCol: only the list that owns the active clue should take space, so
+     Across + Diagonal (etc.) don't push each other off-screen. */
+  .listWrapper[data-show-entries='false'][data-has-active='false'] {
+    display: none;
+  }
 }
 
 /* stylelint-disable-next-line media-query-no-invalid */

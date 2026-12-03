@@ -346,32 +346,30 @@ const PuzzleStats = (props: PuzzleStatsProps): React.JSX.Element => {
     state.active.dir === Direction.Diagonal;
 
   const renderClueLists = (dirs: Direction[]) =>
-    dirs
-      .filter((dir) => dir === state.active.dir)
-      .flatMap((dir) => {
-        const entries = entriesByDirection.get(dir) ?? [];
-        if (entries.length === 0) {
-          return [];
-        }
-        return [
-          <ClueList
-            key={dir}
-            wasEntryClick={state.wasEntryClick}
-            dimCompleted={false}
-            active={state.active}
-            grid={state.grid}
-            showEntries={false}
-            conceal={false}
-            header={directionLabel(dir)}
-            entries={entries}
-            current={entry?.index}
-            refed={new Set()}
-            cross={cross?.index}
-            scrollToCross={scrollToCross}
-            dispatch={dispatch}
-          />,
-        ];
-      });
+    dirs.flatMap((dir) => {
+      const entries = entriesByDirection.get(dir) ?? [];
+      if (entries.length === 0) {
+        return [];
+      }
+      return [
+        <ClueList
+          key={dir}
+          wasEntryClick={state.wasEntryClick}
+          dimCompleted={false}
+          active={state.active}
+          grid={state.grid}
+          showEntries={false}
+          conceal={false}
+          header={directionLabel(dir)}
+          entries={entries}
+          current={entry?.index}
+          refed={new Set()}
+          cross={cross?.index}
+          scrollToCross={scrollToCross}
+          dispatch={dispatch}
+        />,
+      ];
+    });
 
   return (
     <SquareAndCols

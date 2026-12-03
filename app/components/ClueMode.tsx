@@ -201,8 +201,24 @@ const ClueRow = (props: {
               inline={true}
             />
           )}
+          <label className={styles.skipMobile} htmlFor={skipId + '-mobile'}>
+            <input
+              id={skipId + '-mobile'}
+              type="checkbox"
+              checked={props.skipped}
+              onChange={(e) => {
+                const a: SetSkipAction = {
+                  type: 'SETSKIP',
+                  key: skipKey,
+                  skipped: e.target.checked,
+                };
+                props.dispatch(a);
+              }}
+            />{' '}
+            Intentionally Blank
+          </label>
         </td>
-        <td></td>
+        <td className={styles.skipCell}></td>
         <td></td>
       </tr>
     </>
@@ -875,7 +891,12 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
               />{' '}
               Enable diagonal clues
             </label>
-            {props.completedEntries.length ? (
+          </div>
+          {props.completedEntries.length ? (
+            <>
+              <table className="width100">
+                <tbody>{clueRows}</tbody>
+              </table>
               <div className={styles.skipAllRow}>
                 <span className="marginRight0-5em">
                   Bulk Mark Intentionally Blank:
@@ -910,12 +931,7 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
                   />
                 ))}
               </div>
-            ) : null}
-          </div>
-          {props.completedEntries.length ? (
-            <table className="width100">
-              <tbody>{clueRows}</tbody>
-            </table>
+            </>
           ) : (
             <>
               <p>
