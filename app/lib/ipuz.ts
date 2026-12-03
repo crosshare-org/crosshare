@@ -1,3 +1,4 @@
+import { parseToRgba } from 'color2k';
 import {
   ALLOWABLE_GRID_CHARS,
   BLOCK,
@@ -224,9 +225,20 @@ function highlightFromIpuzColor(color: unknown): string | null {
   return /^[0-9a-f]{6}$/.test(hex) ? `#${hex}` : null;
 }
 
+// A highlight is any CSS color: a hex picked by hand, or a swatch, which the
+// color picker makes as hsla(). Other cell styles (circle, shade) aren't.
 function ipuzColorFromHighlight(style: string): string | null {
-  const hex = style.replace(/^#/, '').toLowerCase();
-  return /^[0-9a-f]{6}$/.test(hex) ? hex : null;
+  if (style === 'circle' || style === 'shade') {
+    return null;
+  }
+  try {
+    const [r, g, b] = parseToRgba(style);
+    return [r, g, b]
+      .map((n) => Math.round(n).toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
 }
 
 function normalizeSolutionLetter(raw: string): string {
