@@ -3,9 +3,18 @@
  */
 
 import { Timestamp } from '../lib/timestamp.js';
-import { Direction, KeyK, fromKeyString } from '../lib/types.js';
+import {
+  Direction,
+  KeyK,
+  entrySkipKey,
+  fromKeyString,
+  isDiagonalDirection,
+} from '../lib/types.js';
 import {
   PublishAction,
+  SetDiagonalsAction,
+  SetSkipAction,
+  SetSkipDirectionAction,
   builderReducer,
   initialBuilderState,
 } from '../reducers/builderReducer.js';
@@ -106,6 +115,7 @@ test('short word warning', () => {
   const state = getState(['I', 'D', '.', 'I', 'PAD', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
+      "Some letters are not clued",
       "Some words are only two letters long (ID, II)",
     ]
   `);
@@ -115,6 +125,7 @@ test('isolated cell warning', () => {
   const state = getState(['.', '.', '.', '.', 'A', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
+      "Some letters are not clued",
       "Some cells are isolated and cannot be clued",
     ]
   `);
@@ -179,4 +190,114 @@ test('basic publish errors', () => {
       "Puzzle must have a title set",
     ]
   `);
+});
+
+test('publish errors on missing clues unless skipped', () => {
+  const state = {
+    ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+      ABC: 'row 1',
+      DEF: 'row 2',
+      GHI: 'row 3',
+    }),
+    title: 'Partial clues',
+  };
+  expect(builderReducer(state, publish).publishErrors).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^Some words are missing clues:/),
+    ])
+  );
+
+  // Skip every Down entry so Across-only cluing is allowed.
+  const skipDowns: SetSkipDirectionAction = {
+    type: 'SETSKIPDIR',
+    direction: Direction.Down,
+    skipped: true,
+  };
+  const withSkips = builderReducer(state, skipDowns);
+  const result = builderReducer(withSkips, publish);
+  expect(result.publishErrors).toEqual([]);
+  expect(result.publishWarnings).not.toContain('Some letters are not clued');
+  expect(result.toPublish?.ac).toEqual(['row 1', 'row 2', 'row 3']);
+  expect(result.toPublish?.dc).toEqual([]);
+});
+
+test('publish errors when a required clue is empty', () => {
+  const state = {
+    ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+      ABC: 'only the top row',
+    }),
+    title: 'Missing coverage',
+  };
+  expect(builderReducer(state, publish).publishErrors).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^Some words are missing clues:/),
+    ])
+  );
+});
+
+test('enabling diagonals auto-marks diagonal entries intentionally blank', () => {
+  const state = {
+    ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+      ABC: 'row 1',
+      DEF: 'row 2',
+      GHI: 'row 3',
+      ADG: 'col 1',
+      BEH: 'col 2',
+      CFI: 'col 3',
+    }),
+    title: 'Diagonals',
+  };
+  const enable: SetDiagonalsAction = {
+    type: 'SETDIAGONALS',
+    diagonals: true,
+  };
+  const withDiagonals = builderReducer(state, enable);
+  expect(withDiagonals.diagonals).toBe(true);
+  const diagonalEntries = withDiagonals.grid.entries.filter((e) =>
+    isDiagonalDirection(e.direction)
+  );
+  expect(diagonalEntries.length).toBeGreaterThan(0);
+  for (const entry of diagonalEntries) {
+    expect(withDiagonals.skippedEntries.has(entrySkipKey(entry))).toBe(true);
+  }
+  // With all diagonals blank, grid badges match the orthogonal-only grid.
+  const orthogonalOnly = builderReducer(withDiagonals, {
+    type: 'SETDIAGONALS',
+    diagonals: false,
+  } satisfies SetDiagonalsAction);
+  expect(
+    [...withDiagonals.grid.cellLabels.keys()].sort((a, b) => a - b)
+  ).toEqual([...orthogonalOnly.grid.cellLabels.keys()].sort((a, b) => a - b));
+});
+
+test('publish warns when some letters are not covered by any clue', () => {
+  const skipDowns: SetSkipDirectionAction = {
+    type: 'SETSKIPDIR',
+    direction: Direction.Down,
+    skipped: true,
+  };
+  let state = builderReducer(
+    {
+      ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+        ABC: 'only the top row',
+      }),
+      title: 'Unclued letters',
+    },
+    skipDowns
+  );
+  // Intentionally blank every entry except 1A so publish can proceed.
+  for (const entry of state.grid.entries) {
+    if (entry.direction === Direction.Across && entry.completedWord !== 'ABC') {
+      const skip: SetSkipAction = {
+        type: 'SETSKIP',
+        key: entrySkipKey(entry),
+        skipped: true,
+      };
+      state = builderReducer(state, skip);
+    }
+  }
+  const result = builderReducer(state, publish);
+  expect(result.publishErrors).toEqual([]);
+  expect(result.publishWarnings).toContain('Some letters are not clued');
+  expect(result.toPublish).not.toBeNull();
 });

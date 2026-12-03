@@ -5,6 +5,7 @@ import {
   EntryBase,
   GridBase,
   cellIndex,
+  emptyCross,
   entriesFromCells,
   entryAtPosition,
   isInDirection,
@@ -15,6 +16,7 @@ import {
 import { parseClueReferences } from './parse.js';
 import { AccountPrefsFlagsT } from './prefs.js';
 import {
+  ALL_DIRECTIONS,
   BLOCK,
   ClueT,
   Direction,
@@ -24,6 +26,7 @@ import {
   Position,
   Symmetry,
   directionString,
+  entrySkipKey,
   isSamePosition,
 } from './types.js';
 
@@ -675,14 +678,14 @@ export function gridWithBarToggled<
   return fromCells(removeExtraneousBars({ ...grid, vBars, hBars }));
 }
 
-export function getCluedAcrossAndDown(
+export function getCluedEntries(
   clueMap: Record<string, string[]>,
   entries: ViewableEntry[],
   sortedEntries: number[],
   markdownToHast: (text: string) => Root
-): [CluedEntry[], CluedEntry[]] {
+): CluedEntry[] {
   const wordCounts: Record<string, number> = {};
-  const cluedEntries = sortedEntries.map((entryidx) => {
+  return sortedEntries.map((entryidx) => {
     const e = entries[entryidx];
     if (!e) {
       throw new Error('Bad clue idx');
@@ -695,6 +698,20 @@ export function getCluedAcrossAndDown(
 
     return { ...e, clue: clueString, clueHast: markdownToHast(clueString) };
   });
+}
+
+export function getCluedAcrossAndDown(
+  clueMap: Record<string, string[]>,
+  entries: ViewableEntry[],
+  sortedEntries: number[],
+  markdownToHast: (text: string) => Root
+): [CluedEntry[], CluedEntry[]] {
+  const cluedEntries = getCluedEntries(
+    clueMap,
+    entries,
+    sortedEntries,
+    markdownToHast
+  );
   return [
     cluedEntries.filter((e) => e.direction === Direction.Across),
     cluedEntries.filter((e) => e.direction === Direction.Down),
@@ -733,7 +750,7 @@ export function getClueMap<Entry extends ViewableEntry>(
 }
 
 function cluesByDirection(rawClues: ClueT[]) {
-  const clues = [new Map<number, string>(), new Map<number, string>()];
+  const clues = ALL_DIRECTIONS.map(() => new Map<number, string>());
   for (const clue of rawClues) {
     const cluesByDir = clues[clue.dir];
     if (cluesByDir === undefined) {
@@ -838,6 +855,61 @@ export function addClues<Entry extends ViewableEntry>(
   clueHasts: Root[] | ((c: string) => Root)
 ): CluedGrid {
   const clues = cluesByDirection(rawClues);
+  const oldToNew = new Map<number, number>();
+  const entries: CluedEntry[] = [];
+
+  for (const entry of grid.entries) {
+    const cluesByDir = clues[entry.direction];
+    if (cluesByDir === undefined) {
+      throw new Error('oob');
+    }
+    const clue = cluesByDir.get(entry.labelNumber);
+    // Entries without a published clue are omitted (partial cluing).
+    if (clue === undefined) {
+      continue;
+    }
+    // clueHasts arrays are built in filtered/clued order (same walk as here),
+    // not geometric entry.index order.
+    const clueHast = Array.isArray(clueHasts)
+      ? clueHasts[entries.length]
+      : clueHasts(clue);
+    if (clueHast === undefined) {
+      throw new Error(
+        "Can't find hast for " + entry.labelNumber + ' ' + entry.direction
+      );
+    }
+    oldToNew.set(entry.index, entries.length);
+    entries.push({
+      ...entry,
+      index: entries.length,
+      clue,
+      clueHast,
+    });
+  }
+
+  const entriesByCell = grid.entriesByCell.map((crosses) =>
+    crosses.map((cross) => {
+      if (cross.entryIndex === null) {
+        return cross;
+      }
+      const newIndex = oldToNew.get(cross.entryIndex);
+      if (newIndex === undefined) {
+        return emptyCross();
+      }
+      return { ...cross, entryIndex: newIndex };
+    })
+  );
+
+  // Only number cells that start a published clue.
+  const cellLabels = new Map<number, number>();
+  for (const entry of entries) {
+    const startPos = entry.cells[0];
+    if (startPos === undefined) {
+      continue;
+    }
+    const i = startPos.row * grid.width + startPos.col;
+    cellLabels.set(i, entry.labelNumber);
+  }
 
   function mapper(e: Entry): CluedEntry {
     const cluesByDir = clues[e.direction];
@@ -850,26 +922,63 @@ export function addClues<Entry extends ViewableEntry>(
         "Can't find clue for " + e.labelNumber + ' ' + e.direction
       );
     }
+    const newIndex = oldToNew.get(e.index);
+    if (newIndex === undefined) {
+      throw new Error(
+        "Can't find clued entry for " + e.labelNumber + ' ' + e.direction
+      );
+    }
     const clueHast = Array.isArray(clueHasts)
-      ? clueHasts[e.index]
+      ? clueHasts[newIndex]
       : clueHasts(clue);
     if (clueHast === undefined) {
       throw new Error(
         "Can't find hast for " + e.labelNumber + ' ' + e.direction
       );
     }
-    return { ...e, clue, clueHast };
+    return {
+      ...e,
+      index: newIndex,
+      clue,
+      clueHast,
+    };
   }
 
-  const entries: CluedEntry[] = [];
-  for (const entry of grid.entries) {
-    entries.push(mapper(entry));
-  }
   return {
     ...grid,
     mapper: (e) => mapper(grid.mapper(e)),
     clues: rawClues,
+    entriesByCell,
+    cellLabels,
+    sortedEntries: getSortedEntries(entries),
     entries,
+  };
+}
+
+/**
+ * Show cell numbers only for starts of non-skipped entries.
+ * Keeps geometric entry.labelNumber values (so publish/solve round-trip
+ * against an/dan/etc. stays stable) while matching solver display rules.
+ */
+export function relabelGridForSkips<
+  Entry extends ViewableEntry,
+  Grid extends ViewableGrid<Entry>,
+>(grid: Grid, skippedEntries: Set<string>): Grid {
+  const cellLabels = new Map<number, number>();
+  for (const entry of grid.entries) {
+    if (skippedEntries.has(entrySkipKey(entry))) {
+      continue;
+    }
+    const startPos = entry.cells[0];
+    if (startPos === undefined) {
+      continue;
+    }
+    const i = startPos.row * grid.width + startPos.col;
+    cellLabels.set(i, entry.labelNumber);
+  }
+  return {
+    ...grid,
+    cellLabels,
   };
 }
 
@@ -879,15 +988,17 @@ export function fromCells<
 >(
   input: Omit<
     Grid,
-    'entries' | 'entriesByCell' | 'sortedEntries' | 'cellLabels'
-  >
+    'entries' | 'entriesByCell' | 'sortedEntries' | 'cellLabels' | 'diagonals'
+  > & { diagonals?: boolean }
 ): Grid {
+  const diagonals = input.diagonals ?? false;
   const [baseEntries, entriesByCell] = entriesFromCells(
     input.width,
     input.height,
     input.cells,
     input.vBars,
-    input.hBars
+    input.hBars,
+    diagonals
   );
 
   const cellLabels = new Map<number, number>();
@@ -913,6 +1024,7 @@ export function fromCells<
   }
   return {
     ...input,
+    diagonals,
     sortedEntries: getSortedEntries(entries),
     entriesByCell,
     entries,
