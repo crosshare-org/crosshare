@@ -20,6 +20,7 @@ import {
   PuzzleInProgressT,
   Symmetry,
   entrySkipKey,
+  isDiagonalDirection,
 } from '../lib/types.js';
 import {
   ToggleSetting,
@@ -875,9 +876,26 @@ function _builderReducer(
       ...state.grid,
       diagonals: action.diagonals,
     });
+    let skippedEntries = new Set(state.skippedEntries);
+    if (action.diagonals) {
+      // Default: all diagonal entries are intentionally blank until opted in.
+      for (const entry of grid.entries) {
+        if (isDiagonalDirection(entry.direction)) {
+          skippedEntries.add(entrySkipKey(entry));
+        }
+      }
+    } else {
+      skippedEntries = new Set(
+        [...skippedEntries].filter((key) => {
+          const dir = Number(key.split(':')[0]);
+          return !isDiagonalDirection(dir);
+        })
+      );
+    }
     return validateGrid({
       ...state,
       diagonals: action.diagonals,
+      skippedEntries,
       grid,
       active: {
         ...state.active,
@@ -897,7 +915,7 @@ function _builderReducer(
     } else {
       skippedEntries.delete(action.key);
     }
-    return { ...state, skippedEntries };
+    return validateGrid({ ...state, skippedEntries });
   }
   if (isSetSkipDirectionAction(action)) {
     const skippedEntries = new Set(state.skippedEntries);
@@ -912,7 +930,7 @@ function _builderReducer(
         skippedEntries.delete(key);
       }
     }
-    return { ...state, skippedEntries };
+    return validateGrid({ ...state, skippedEntries });
   }
   if (isSetTitleAction(action)) {
     return { ...state, title: action.value };
@@ -1282,7 +1300,14 @@ function _builderReducer(
   if (isUndoAction(action)) {
     const undoIndex = Math.max(state.undoIndex - 1, 0);
     const grid = state.undoHistory[undoIndex];
-    return grid == null ? state : validateGrid({ ...state, grid, undoIndex });
+    return grid == null
+      ? state
+      : validateGrid({
+          ...state,
+          grid,
+          undoIndex,
+          diagonals: grid.diagonals,
+        });
   }
   if (isRedoAction(action)) {
     const undoIndex = Math.min(
@@ -1290,7 +1315,14 @@ function _builderReducer(
       state.undoHistory.length - 1
     );
     const grid = state.undoHistory[undoIndex];
-    return grid == null ? state : validateGrid({ ...state, grid, undoIndex });
+    return grid == null
+      ? state
+      : validateGrid({
+          ...state,
+          grid,
+          undoIndex,
+          diagonals: grid.diagonals,
+        });
   }
 
   if (isClearFillAction(action)) {

@@ -11,7 +11,9 @@
   width: 1px;
   padding-right: 0.5em;
   padding-bottom: 1em;
+
   text-align: right;
+  vertical-align: middle;
 }
 
 .skipCell {
@@ -21,7 +23,7 @@
   padding-left: 0.5em;
 
   white-space: nowrap;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .skipLabel {
@@ -32,6 +34,18 @@
   gap: 0.35em;
   align-items: center;
 
+  margin-bottom: 0;
+}
+
+.skipMobile {
+  cursor: pointer;
+  user-select: none;
+
+  display: none;
+  gap: 0.35em;
+  align-items: center;
+
+  margin-top: 0.75em;
   margin-bottom: 0;
 }
 
@@ -66,4 +80,15 @@
 
 .altCell + .altCell::before {
   content: ', ';
+}
+
+/* Match $small-and-up (576px): keep checkbox inline on wider screens. */
+@media (width <= 575px) {
+  .skipCell {
+    display: none;
+  }
+
+  .skipMobile {
+    display: inline-flex;
+  }
 }

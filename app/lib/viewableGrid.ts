@@ -26,6 +26,7 @@ import {
   Position,
   Symmetry,
   directionString,
+  entrySkipKey,
   isSamePosition,
 } from './types.js';
 
@@ -951,6 +952,33 @@ export function addClues<Entry extends ViewableEntry>(
     cellLabels,
     sortedEntries: getSortedEntries(entries),
     entries,
+  };
+}
+
+/**
+ * Show cell numbers only for starts of non-skipped entries.
+ * Keeps geometric entry.labelNumber values (so publish/solve round-trip
+ * against an/dan/etc. stays stable) while matching solver display rules.
+ */
+export function relabelGridForSkips<
+  Entry extends ViewableEntry,
+  Grid extends ViewableGrid<Entry>,
+>(grid: Grid, skippedEntries: Set<string>): Grid {
+  const cellLabels = new Map<number, number>();
+  for (const entry of grid.entries) {
+    if (skippedEntries.has(entrySkipKey(entry))) {
+      continue;
+    }
+    const startPos = entry.cells[0];
+    if (startPos === undefined) {
+      continue;
+    }
+    const i = startPos.row * grid.width + startPos.col;
+    cellLabels.set(i, entry.labelNumber);
+  }
+  return {
+    ...grid,
+    cellLabels,
   };
 }
 

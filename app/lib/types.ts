@@ -138,12 +138,19 @@ export function directionLabel(dir: Direction): string {
   }
 }
 
-/** Stable key for skipped (intentionally unclued) builder entries. */
+/**
+ * Stable key for skipped (intentionally unclued) builder entries.
+ * Uses start-cell coordinates so keys survive label renumbering.
+ */
 export function entrySkipKey(entry: {
   direction: Direction;
-  labelNumber: number;
+  cells: readonly { row: number; col: number }[];
 }): string {
-  return `${entry.direction}:${entry.labelNumber}`;
+  const start = entry.cells[0];
+  if (!start) {
+    return `${entry.direction}:`;
+  }
+  return `${entry.direction}:${start.row}:${start.col}`;
 }
 
 /** ipuz Direction keys (format-stable; not for UI). */

@@ -270,6 +270,7 @@ const ClueRow = (props: {
     setSubmitting(false);
   }
 
+  const skipId = `${props.entry.direction}-${props.entry.labelNumber}-skip`;
   return (
     <tr>
       <td className={styles.label}>
@@ -342,10 +343,23 @@ const ClueRow = (props: {
             />
           </>
         )}
+        <label className={styles.skipMobile} htmlFor={skipId + '-mobile'}>
+          <input
+            id={skipId + '-mobile'}
+            type="checkbox"
+            checked={isSkipped && !editing}
+            disabled={submitting}
+            onChange={logAsyncErrors(async (e) => {
+              await handleSkipToggle(e.target.checked);
+            })}
+          />{' '}
+          Intentionally Blank
+        </label>
       </td>
       <td className={styles.skipCell}>
-        <label className={styles.skipLabel}>
+        <label className={styles.skipLabel} htmlFor={skipId}>
           <input
+            id={skipId}
             type="checkbox"
             checked={isSkipped && !editing}
             disabled={submitting}

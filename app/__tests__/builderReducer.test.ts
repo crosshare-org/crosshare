@@ -3,9 +3,16 @@
  */
 
 import { Timestamp } from '../lib/timestamp.js';
-import { Direction, KeyK, entrySkipKey, fromKeyString } from '../lib/types.js';
+import {
+  Direction,
+  KeyK,
+  entrySkipKey,
+  fromKeyString,
+  isDiagonalDirection,
+} from '../lib/types.js';
 import {
   PublishAction,
+  SetDiagonalsAction,
   SetSkipAction,
   SetSkipDirectionAction,
   builderReducer,
@@ -226,6 +233,41 @@ test('publish errors when a required clue is empty', () => {
       expect.stringMatching(/^Some words are missing clues:/),
     ])
   );
+});
+
+test('enabling diagonals auto-marks diagonal entries intentionally blank', () => {
+  const state = {
+    ...getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+      ABC: 'row 1',
+      DEF: 'row 2',
+      GHI: 'row 3',
+      ADG: 'col 1',
+      BEH: 'col 2',
+      CFI: 'col 3',
+    }),
+    title: 'Diagonals',
+  };
+  const enable: SetDiagonalsAction = {
+    type: 'SETDIAGONALS',
+    diagonals: true,
+  };
+  const withDiagonals = builderReducer(state, enable);
+  expect(withDiagonals.diagonals).toBe(true);
+  const diagonalEntries = withDiagonals.grid.entries.filter((e) =>
+    isDiagonalDirection(e.direction)
+  );
+  expect(diagonalEntries.length).toBeGreaterThan(0);
+  for (const entry of diagonalEntries) {
+    expect(withDiagonals.skippedEntries.has(entrySkipKey(entry))).toBe(true);
+  }
+  // With all diagonals blank, grid badges match the orthogonal-only grid.
+  const orthogonalOnly = builderReducer(withDiagonals, {
+    type: 'SETDIAGONALS',
+    diagonals: false,
+  } satisfies SetDiagonalsAction);
+  expect(
+    [...withDiagonals.grid.cellLabels.keys()].sort((a, b) => a - b)
+  ).toEqual([...orthogonalOnly.grid.cellLabels.keys()].sort((a, b) => a - b));
 });
 
 test('publish warns when some letters are not covered by any clue', () => {
