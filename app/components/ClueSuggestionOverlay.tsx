@@ -56,7 +56,7 @@ export const SuggestOverlay = (props: SuggestOverlayProps) => {
     async function getClues() {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
       const res = await (
-        await fetch(`/api/clues/${props.word}`)
+        await fetch(`/api/clues/${encodeURIComponent(props.word)}`)
       )
         .json()
         .catch((e: unknown) => {

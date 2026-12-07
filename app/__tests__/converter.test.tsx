@@ -272,6 +272,34 @@ test('test .ipuz import diagonal-example', async () => {
     },
   });
 });
+test('test ipuz export converts swatch colors to hex', () => {
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz(
+        toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Swatches',
+          notes: null,
+          clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+          cellStyles: {
+            'hsla(268, 80%, 61%, 1)': [0],
+            'rgb(52, 152, 219)': [1],
+            'not a color': [2],
+          },
+        })
+      )
+    )
+  ) as { puzzle: unknown[][] };
+  expect(ipuz.puzzle).toEqual([
+    [
+      { cell: 1, style: { color: '964ceb' } },
+      { cell: 2, style: { color: '3498db' } },
+    ],
+    [3, 0],
+  ]);
+});
 
 function tinyIpuz(overrides: Record<string, unknown> = {}) {
   return {
