@@ -301,13 +301,14 @@ const PuzzleStats = (props: PuzzleStatsProps): React.JSX.Element => {
   );
   useEventListener('keydown', physicalKeyboardHandler);
 
-  let [entry, cross] = entryAndCrossAtPosition(state.grid, state.active);
-  if (entry === null) {
-    if (cross !== null) {
-      dispatch({ type: 'CHANGEDIRECTION' });
-      [entry, cross] = [cross, entry];
-    }
+  const [activeEntry, cross] = entryAndCrossAtPosition(
+    state.grid,
+    state.active
+  );
+  if (activeEntry === null && cross !== null) {
+    dispatch({ type: 'CHANGEDIRECTION' });
   }
+  const entry = activeEntry ?? cross;
 
   const cluedEntries = useMemo(() => {
     return getCluedEntries(
@@ -364,7 +365,6 @@ const PuzzleStats = (props: PuzzleStatsProps): React.JSX.Element => {
           entries={entries}
           current={entry?.index}
           refed={new Set()}
-          cross={cross?.index}
           scrollToCross={scrollToCross}
           dispatch={dispatch}
         />,

@@ -50,14 +50,27 @@ export interface GridBase<Entry extends EntryBase> {
   diagonals: boolean;
 }
 
+/**
+ * True if some cell is checked by exactly one clued entry.
+ *
+ * Every direction counts (diagonals included), so a cell that looks like an
+ * unch in Across/Down can be checked by a diagonal clue. `isClued` lets
+ * callers leave out intentionally unclued entries, which can turn a cell that
+ * looks checked into an unch. Cells with no clued entry at all are not
+ * counted here: other checks report those.
+ */
 export function hasUnches<Entry extends EntryBase>(
-  grid: GridBase<Entry>
+  grid: GridBase<Entry>,
+  isClued: (entryIndex: number) => boolean = () => true
 ): boolean {
   for (const crosses of grid.entriesByCell) {
-    if (crosses[0]?.entryIndex !== null && crosses[1]?.entryIndex === null) {
-      return true;
+    let cluedCount = 0;
+    for (const cross of crosses) {
+      if (cross.entryIndex !== null && isClued(cross.entryIndex)) {
+        cluedCount += 1;
+      }
     }
-    if (crosses[0]?.entryIndex === null && crosses[1]?.entryIndex !== null) {
+    if (cluedCount === 1) {
       return true;
     }
   }

@@ -1,7 +1,7 @@
 import { entryWord, hasUnches } from '../lib/gridBase.js';
 import { parseClueEnumeration, parseClueReferences } from '../lib/parse.js';
 import { emptySelection, hasMultipleCells } from '../lib/selection.js';
-import { BLOCK } from '../lib/types.js';
+import { BLOCK, entrySkipKey } from '../lib/types.js';
 import {
   ViewableEntry,
   entryString,
@@ -147,7 +147,14 @@ export function getWarningStats(state: BuilderState) {
   return {
     shortWords,
     hasIsolatedCells,
-    hasUnches: hasUnches(grid) && !state.userTags.includes('cryptic'),
+    hasUnches:
+      !state.userTags.includes('cryptic') &&
+      hasUnches(grid, (entryIndex) => {
+        const entry = entries[entryIndex];
+        return (
+          entry !== undefined && !state.skippedEntries.has(entrySkipKey(entry))
+        );
+      }),
     unmatchedRefs,
     missingEnums: enumsExpected ? missingEnums : null,
     wrongEnums: enumsExpected ? wrongEnums : null,

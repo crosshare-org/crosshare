@@ -1155,7 +1155,7 @@ function _builderReducer(
       );
     }
 
-    // Warn (don't block) when some filled cells aren't covered by any published clue.
+    // Block publish when some filled cells aren't covered by any published clue.
     if (state.gridIsComplete) {
       const cluedEntryIndexes = new Set<number>();
       forEachCluedEntry(
@@ -1184,7 +1184,7 @@ function _builderReducer(
         );
       });
       if (hasUncluedLetters) {
-        warnings.push('Some letters are not clued');
+        errors.push('Some letters are not clued');
       }
     }
 

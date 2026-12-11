@@ -749,7 +749,7 @@ export function getClueMap<Entry extends ViewableEntry>(
   return result;
 }
 
-function cluesByDirection(rawClues: ClueT[]) {
+export function cluesByDirection(rawClues: ClueT[]) {
   const clues = ALL_DIRECTIONS.map(() => new Map<number, string>());
   for (const clue of rawClues) {
     const cluesByDir = clues[clue.dir];

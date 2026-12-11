@@ -722,11 +722,14 @@ export const Puzzle = ({
   );
   useEventListener('paste', pasteHandler);
 
-  let [entry, cross] = entryAndCrossAtPosition(state.grid, state.active);
-  if (entry === null && cross !== null) {
+  const [activeEntry, cross] = entryAndCrossAtPosition(
+    state.grid,
+    state.active
+  );
+  if (activeEntry === null && cross !== null) {
     dispatch({ type: 'CHANGEDIRECTION' });
-    [entry, cross] = [cross, entry];
   }
+  const entry = activeEntry ?? cross;
 
   const keyboardHandler = useCallback(
     (key: string) => {
@@ -829,7 +832,6 @@ export const Puzzle = ({
           header={header}
           entries={entries}
           current={entry?.index}
-          cross={cross?.index}
           scrollToCross={scrollToCross}
           dispatch={dispatch}
           draftCells={includeSharedProps ? state.draftCells : undefined}

@@ -115,7 +115,6 @@ test('short word warning', () => {
   const state = getState(['I', 'D', '.', 'I', 'PAD', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
-      "Some letters are not clued",
       "Some words are only two letters long (ID, II)",
     ]
   `);
@@ -125,7 +124,6 @@ test('isolated cell warning', () => {
   const state = getState(['.', '.', '.', '.', 'A', '.', '.', '.', '.'], {});
   expect(builderReducer(state, publish).publishWarnings).toMatchInlineSnapshot(`
     [
-      "Some letters are not clued",
       "Some cells are isolated and cannot be clued",
     ]
   `);
@@ -261,16 +259,17 @@ test('enabling diagonals auto-marks diagonal entries intentionally blank', () =>
     expect(withDiagonals.skippedEntries.has(entrySkipKey(entry))).toBe(true);
   }
   // With all diagonals blank, grid badges match the orthogonal-only grid.
-  const orthogonalOnly = builderReducer(withDiagonals, {
+  const disable: SetDiagonalsAction = {
     type: 'SETDIAGONALS',
     diagonals: false,
-  } satisfies SetDiagonalsAction);
+  };
+  const orthogonalOnly = builderReducer(withDiagonals, disable);
   expect(
     [...withDiagonals.grid.cellLabels.keys()].sort((a, b) => a - b)
   ).toEqual([...orthogonalOnly.grid.cellLabels.keys()].sort((a, b) => a - b));
 });
 
-test('publish warns when some letters are not covered by any clue', () => {
+test('publish errors when some letters are not covered by any clue', () => {
   const skipDowns: SetSkipDirectionAction = {
     type: 'SETSKIPDIR',
     direction: Direction.Down,
@@ -285,7 +284,7 @@ test('publish warns when some letters are not covered by any clue', () => {
     },
     skipDowns
   );
-  // Intentionally blank every entry except 1A so publish can proceed.
+  // Intentionally blank every entry except 1A so missing-clue errors are gone.
   for (const entry of state.grid.entries) {
     if (entry.direction === Direction.Across && entry.completedWord !== 'ABC') {
       const skip: SetSkipAction = {
@@ -297,7 +296,72 @@ test('publish warns when some letters are not covered by any clue', () => {
     }
   }
   const result = builderReducer(state, publish);
-  expect(result.publishErrors).toEqual([]);
-  expect(result.publishWarnings).toContain('Some letters are not clued');
-  expect(result.toPublish).not.toBeNull();
+  expect(result.publishErrors).toContain('Some letters are not clued');
+  expect(result.toPublish).toBeNull();
+});
+
+test('unch warning counts intentionally unclued entries as unchecked', () => {
+  const state = getState(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], {
+    ABC: 'row 1',
+    DEF: 'row 2',
+    GHI: 'row 3',
+    ADG: 'col 1',
+    BEH: 'col 2',
+    CFI: 'col 3',
+  });
+  expect(builderReducer(state, publish).publishWarnings).not.toContain(
+    'UNCHES'
+  );
+
+  // Every cell still has a Down entry, but none of them will be clued.
+  const skipDowns: SetSkipDirectionAction = {
+    type: 'SETSKIPDIR',
+    direction: Direction.Down,
+    skipped: true,
+  };
+  expect(
+    builderReducer(builderReducer(state, skipDowns), publish).publishWarnings
+  ).toContain('UNCHES');
+});
+
+/*
+A B █
+█ C D
+█ █ █
+
+A and D are unches across/down, but the ↘ entries AC and BD check them.
+*/
+test('unch warning counts clued diagonal entries as checking', () => {
+  const state = getState(['A', 'B', '.', '.', 'C', 'D', '.', '.', '.'], {
+    AB: 'across 1',
+    CD: 'across 2',
+    BC: 'down',
+    AC: 'diagonal 1',
+    BD: 'diagonal 2',
+  });
+  expect(builderReducer(state, publish).publishWarnings).toContain('UNCHES');
+
+  // Enabling diagonals marks them intentionally unclued, so A and D stay unches.
+  const enable: SetDiagonalsAction = {
+    type: 'SETDIAGONALS',
+    diagonals: true,
+  };
+  let withDiagonals = builderReducer(state, enable);
+  expect(builderReducer(withDiagonals, publish).publishWarnings).toContain(
+    'UNCHES'
+  );
+
+  for (const entry of withDiagonals.grid.entries) {
+    if (entry.direction === Direction.Diagonal) {
+      const unskip: SetSkipAction = {
+        type: 'SETSKIP',
+        key: entrySkipKey(entry),
+        skipped: false,
+      };
+      withDiagonals = builderReducer(withDiagonals, unskip);
+    }
+  }
+  expect(builderReducer(withDiagonals, publish).publishWarnings).not.toContain(
+    'UNCHES'
+  );
 });

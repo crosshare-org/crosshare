@@ -56,7 +56,11 @@ import { checkSpam } from '../lib/spam.js';
 import { withStaticTranslation } from '../lib/translation.js';
 import { PuzzleResult, puzzleFromDB } from '../lib/types.js';
 import { logAsyncErrors, slugify } from '../lib/utils.js';
-import { fromCells, getClueMap } from '../lib/viewableGrid.js';
+import {
+  cluesByDirection,
+  fromCells,
+  getClueMap,
+} from '../lib/viewableGrid.js';
 
 export const getStaticProps = withStaticTranslation(() => {
   return { props: {} };
@@ -102,7 +106,15 @@ const PuzzleListItem = (props: PuzzleResult & { crypticMods: string[] }) => {
     hidden: new Set(props.hidden),
     diagonals: props.diagonals,
   });
-  const puzHasUnches = hasUnches(grid);
+  const cluesByDir = cluesByDirection(props.clues);
+  // Entries published without a clue were intentionally left unclued.
+  const puzHasUnches = hasUnches(grid, (entryIndex) => {
+    const entry = grid.entries[entryIndex];
+    return (
+      entry !== undefined &&
+      (cluesByDir[entry.direction]?.has(entry.labelNumber) ?? false)
+    );
+  });
   const clueMap = getClueMap(grid, props.clues);
   const clues = Object.keys(clueMap).map((entry, i) => {
     const clues = clueMap[entry];
