@@ -130,7 +130,6 @@ interface ClueListProps {
   current?: number;
   active: Position;
   wasEntryClick: boolean;
-  cross?: number;
   refed: Set<number>;
   entries: CluedEntry[];
   dispatch: Dispatch<PuzzleAction>;
@@ -145,9 +144,17 @@ interface ClueListProps {
 
 export const ClueList = (props: ClueListProps): React.JSX.Element => {
   const ref = useRef<HTMLDivElement>(null);
+  // Every other entry through the active cell is a cross, in any direction.
+  const crosses = new Set<number>();
+  const activeCell = cellIndex(props.grid, props.active);
+  for (const c of props.grid.entriesByCell[activeCell] ?? []) {
+    if (c.entryIndex !== null && c.entryIndex !== props.current) {
+      crosses.add(c.entryIndex);
+    }
+  }
   const clues = props.entries.map((entry) => {
     const isActive = props.current === entry.index;
-    const isCross = props.cross === entry.index;
+    const isCross = crosses.has(entry.index);
     const isRefed = props.refed.has(entry.index);
     return (
       <ClueListItem
@@ -175,8 +182,13 @@ export const ClueList = (props: ClueListProps): React.JSX.Element => {
       />
     );
   });
+  const hasActive = props.entries.some((e) => e.index === props.current);
   return (
-    <div className={styles.listWrapper}>
+    <div
+      className={styles.listWrapper}
+      data-show-entries={props.showEntries}
+      data-has-active={hasActive}
+    >
       <div className={styles.listHeader}>{props.header}</div>
       <div ref={ref} className={styles.list}>
         <ol className="margin0 padding0">{clues}</ol>
