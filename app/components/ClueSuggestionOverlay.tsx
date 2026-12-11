@@ -82,7 +82,7 @@ export const SuggestOverlay = (props: SuggestOverlayProps) => {
     };
   }, [props.word]);
   const columns: ColumnSpec<ClueEntryT>[] = [
-    { key: 'c', header: 'Clue', sortable: false },
+    { key: 'c', header: 'Clue', sortable: false, truncate: true },
     { key: 'y', header: 'Last Seen', sortable: true, width: 110 },
     { key: 'f', header: 'Uses', sortable: true, width: 70 },
     {

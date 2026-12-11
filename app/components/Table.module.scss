@@ -43,6 +43,13 @@
   text-align: left;
 }
 
+.truncate {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .content:first-of-type {
   padding-left: 0.5em;
 }
