@@ -318,6 +318,32 @@ test('test ipuz export converts swatch colors to hex', () => {
   ]);
 });
 
+test('test ipuz import reads a meta answer', () => {
+  const read = (extra: Record<string, unknown>) =>
+    importFile(new TextEncoder().encode(JSON.stringify(tinyIpuz(extra))))
+      ?.contestAnswers;
+  expect(read({})).toBeUndefined();
+  expect(read({ answers: ['META', ' ALT ', '', 3] })).toEqual(['META', 'ALT']);
+  expect(read({ answer: 'ONLY' })).toEqual(['ONLY']);
+  expect(read({ answers: [] })).toBeUndefined();
+});
+
+test('test ipuz roundtrip keeps meta answers', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    contestAnswers: ['META', 'ALT'],
+  };
+  const back = importFile(
+    exportIpuz(toDBPuzzle(pip), { answers: pip.contestAnswers ?? [] })
+  );
+  expect(back?.contestAnswers).toEqual(pip.contestAnswers);
+});
+
 function tinyIpuz(overrides: Record<string, unknown> = {}) {
   return {
     version: 'http://ipuz.org/v2',

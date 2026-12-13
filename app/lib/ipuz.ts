@@ -72,6 +72,8 @@ interface IpuzFile {
   puzzle?: unknown;
   solution?: unknown;
   clues?: unknown;
+  answer?: unknown;
+  answers?: unknown;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -500,6 +502,16 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     mapper: (e) => e,
   });
 
+  // a meta's final answers: ipuz's "answers", or its single "answer"
+  const contestAnswers = (
+    Array.isArray(parsed.answers)
+      ? (parsed.answers as unknown[])
+      : [parsed.answer]
+  )
+    .filter((a): a is string => typeof a === 'string')
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0);
+
   const notes =
     (optionalString(parsed.notes) ?? optionalString(parsed.intro))
       ?.replace(/(- )?created (on|with) \w+\.(com|org|net)/i, '')
@@ -516,6 +528,7 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     ...(hidden.length && { hidden }),
     ...(vBars.length && { vBars: [...new Set(vBars)] }),
     ...(hBars.length && { hBars: [...new Set(hBars)] }),
+    ...(contestAnswers.length && { contestAnswers }),
   };
 }
 
