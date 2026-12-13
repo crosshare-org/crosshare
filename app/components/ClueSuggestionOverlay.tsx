@@ -56,7 +56,7 @@ export const SuggestOverlay = (props: SuggestOverlayProps) => {
     async function getClues() {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
       const res = await (
-        await fetch(`/api/clues/${props.word}`)
+        await fetch(`/api/clues/${encodeURIComponent(props.word)}`)
       )
         .json()
         .catch((e: unknown) => {
@@ -82,7 +82,7 @@ export const SuggestOverlay = (props: SuggestOverlayProps) => {
     };
   }, [props.word]);
   const columns: ColumnSpec<ClueEntryT>[] = [
-    { key: 'c', header: 'Clue', sortable: false },
+    { key: 'c', header: 'Clue', sortable: false, truncate: true },
     { key: 'y', header: 'Last Seen', sortable: true, width: 110 },
     { key: 'f', header: 'Uses', sortable: true, width: 70 },
     {
