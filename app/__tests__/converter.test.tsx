@@ -292,6 +292,58 @@ test('test ipuz import reads a square that accepts several letters', () => {
   expect(pip?.alternates).toEqual([{ 0: 'X', 3: 'Y' }, { 0: 'Z' }]);
 });
 
+test('test ipuz export writes Crosshare alternates as an extension', () => {
+  const alts: Record<string, string>[] = [{ 0: 'X', 3: 'Y' }, { 0: 'Z' }];
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz({
+        ...toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Alternates',
+          notes: null,
+          clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+        }),
+        alts,
+      })
+    )
+  ) as Record<string, unknown>;
+  expect(ipuz['org.crosshare:alternates']).toEqual([
+    { 0: 'X', 3: 'Y' },
+    { 0: 'Z' },
+  ]);
+});
+
+test('test ipuz roundtrip keeps separate alternates', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Trick or treat',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    alternates: [{ 0: 'X' }, { 3: 'Y' }, { 0: 'Z', 3: 'W' }],
+  };
+  const back = importFile(exportIpuz(toDBPuzzle(pip)));
+  expect(back?.alternates).toEqual(pip.alternates);
+});
+
+test('test ipuz import falls back to lists if the extension is bad', () => {
+  const solution = [
+    [['A', 'X'], 'B'],
+    ['C', ['D', 'Y']],
+  ];
+  for (const bad of [[{ 9: 'X' }], [{ 0: 7 }], [{}], [{ 0: '' }], 'nope', []]) {
+    const pip = importFile(
+      new TextEncoder().encode(
+        JSON.stringify(tinyIpuz({ solution, 'org.crosshare:alternates': bad }))
+      )
+    );
+    expect(pip?.alternates).toEqual([{ 0: 'X', 3: 'Y' }]);
+  }
+});
+
 test('test ipuz roundtrip keeps a single alternate solution', () => {
   const pip: PuzzleInProgressStrictT = {
     width: 2,

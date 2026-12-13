@@ -73,6 +73,50 @@ interface IpuzFile {
   puzzle?: unknown;
   solution?: unknown;
   clues?: unknown;
+  [ALTERNATES_KEY]?: unknown;
+}
+
+// Crosshare's alternate solutions as it keeps them: each maps the index of a
+// square it changes (row * width + column) to that square's value there.
+// ipuz's per-square lists can't say which squares change together; this can.
+const ALTERNATES_KEY = 'org.crosshare:alternates';
+
+function crosshareAlternates(
+  value: unknown,
+  grid: string[]
+): Record<string, string>[] | null {
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
+  const alternates: Record<string, string>[] = [];
+  for (const alt of value) {
+    if (alt === null || typeof alt !== 'object' || Array.isArray(alt)) {
+      return null;
+    }
+    const entries = Object.entries(alt as Record<string, unknown>);
+    if (!entries.length) {
+      return null;
+    }
+    const out: Record<string, string> = {};
+    for (const [k, v] of entries) {
+      const i = Number(k);
+      if (
+        !Number.isInteger(i) ||
+        grid[i] === undefined ||
+        grid[i] === BLOCK ||
+        typeof v !== 'string'
+      ) {
+        return null;
+      }
+      const letter = normalizeSolutionLetter(v);
+      if (letter === EMPTY) {
+        return null;
+      }
+      out[i] = letter;
+    }
+    alternates.push(out);
+  }
+  return alternates;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -444,10 +488,11 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
   };
   const vBars: number[] = [];
   const hBars: number[] = [];
-  // ipuz lists each square's accepted values but not which squares change
-  // together, so the nth alternate holds every square's nth extra value: a
-  // single alternate (the usual Schrödinger puzzle) comes back exactly.
-  const alternates: Record<string, string>[] = [];
+  // Without Crosshare's own alternates, only ipuz's per-square lists say what
+  // a square accepts, and not which squares change together: the nth
+  // alternate then holds every square's nth extra value, so a single
+  // alternate (the usual Schrödinger puzzle) still comes back exactly.
+  const listed: Record<string, string>[] = [];
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -480,7 +525,7 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
           )
           .filter((v) => v !== EMPTY && v !== letter);
         extras.forEach((v, k) => {
-          (alternates[k] ??= {})[i] = v;
+          (listed[k] ??= {})[i] = v;
         });
       }
 
@@ -524,6 +569,9 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     hBars: new Set(hBars),
     mapper: (e) => e,
   });
+
+  const alternates =
+    crosshareAlternates(parsed[ALTERNATES_KEY], grid) ?? listed;
 
   const notes =
     (optionalString(parsed.notes) ?? optionalString(parsed.intro))
@@ -724,6 +772,7 @@ export function exportIpuz(puzzle: IpuzExportable): string {
       Across: clueEntries(puzzle.an, puzzle.ac),
       Down: clueEntries(puzzle.dn, puzzle.dc),
     },
+    ...(puzzle.alts?.length && { [ALTERNATES_KEY]: puzzle.alts }),
   };
 
   return `${JSON.stringify(ipuz, null, 2)}\n`;
