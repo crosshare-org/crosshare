@@ -679,6 +679,7 @@ const PuzDownloadOverlay = (props: {
     gc: props.state.guestConstructor ?? undefined,
     vb: Array.from(props.state.grid.vBars),
     hb: Array.from(props.state.grid.hBars),
+    ...(props.state.alternates.length && { alts: props.state.alternates }),
     ...getClueProps(
       props.state.grid.sortedEntries,
       props.state.grid.entries,
