@@ -35,6 +35,7 @@ export const config = {
     "Can't find variable: cordova",
     'cordova is not defined',
     'Invalid call to runtime.sendMessage(). Tab not found.',
+    'signal is aborted without reason',
   ],
   // Note: if you want to override the automatic release value, do not set a
   // `release` value here - use the environment variable `SENTRY_RELEASE`, so
