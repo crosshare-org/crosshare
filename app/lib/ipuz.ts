@@ -24,6 +24,7 @@ export interface IpuzExportable {
   hdn?: number[];
   vb?: number[];
   hb?: number[];
+  alts?: Record<string, string>[];
 }
 
 const MIN_DIM = 2;
@@ -45,7 +46,7 @@ interface IpuzCellObject {
   style?: IpuzStyle;
 }
 
-type IpuzCell = string | number | null | IpuzCellObject;
+type IpuzCell = string | number | null | IpuzCellObject | IpuzCell[];
 
 interface IpuzClueObject {
   number?: string | number;
@@ -74,6 +75,50 @@ interface IpuzFile {
   clues?: unknown;
   answer?: unknown;
   answers?: unknown;
+  [ALTERNATES_KEY]?: unknown;
+}
+
+// Crosshare's alternate solutions as it keeps them: each maps the index of a
+// square it changes (row * width + column) to that square's value there.
+// ipuz's per-square lists can't say which squares change together; this can.
+const ALTERNATES_KEY = 'org.crosshare:alternates';
+
+function crosshareAlternates(
+  value: unknown,
+  grid: string[]
+): Record<string, string>[] | null {
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
+  const alternates: Record<string, string>[] = [];
+  for (const alt of value) {
+    if (alt === null || typeof alt !== 'object' || Array.isArray(alt)) {
+      return null;
+    }
+    const entries = Object.entries(alt as Record<string, unknown>);
+    if (!entries.length) {
+      return null;
+    }
+    const out: Record<string, string> = {};
+    for (const [k, v] of entries) {
+      const i = Number(k);
+      if (
+        !Number.isInteger(i) ||
+        grid[i] === undefined ||
+        grid[i] === BLOCK ||
+        typeof v !== 'string'
+      ) {
+        return null;
+      }
+      const letter = normalizeSolutionLetter(v);
+      if (letter === EMPTY) {
+        return null;
+      }
+      out[i] = letter;
+    }
+    alternates.push(out);
+  }
+  return alternates;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -258,12 +303,19 @@ function normalizeSolutionLetter(raw: string): string {
   return upper;
 }
 
+// A solution square that accepts more than one value is a list of them
+// (["B", "L"]); the first is the grid's answer, the others its alternates.
+function solutionCellValues(cell: IpuzCell | undefined): unknown[] {
+  const value = solutionCellValue(cell);
+  return Array.isArray(value) ? value : [value];
+}
+
 function gridLetterFromSolution(
   cell: IpuzCell | undefined,
   block: string,
   empty: string | number
 ): string {
-  const value = solutionCellValue(cell);
+  const value = solutionCellValues(cell)[0];
   if (isBlockValue(value, block)) {
     return BLOCK;
   }
@@ -438,6 +490,11 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
   };
   const vBars: number[] = [];
   const hBars: number[] = [];
+  // Without Crosshare's own alternates, only ipuz's per-square lists say what
+  // a square accepts, and not which squares change together: the nth
+  // alternate then holds every square's nth extra value, so a single
+  // alternate (the usual Schrödinger puzzle) still comes back exactly.
+  const listed: Record<string, string>[] = [];
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -455,11 +512,24 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
         continue;
       }
 
-      grid.push(
-        solutionGrid
-          ? gridLetterFromSolution(solutionCell, block, empty)
-          : EMPTY
-      );
+      const letter = solutionGrid
+        ? gridLetterFromSolution(solutionCell, block, empty)
+        : EMPTY;
+      grid.push(letter);
+
+      if (solutionGrid) {
+        const extras = solutionCellValues(solutionCell)
+          .slice(1)
+          .map((v) =>
+            typeof v === 'string' || typeof v === 'number'
+              ? normalizeSolutionLetter(String(v))
+              : EMPTY
+          )
+          .filter((v) => v !== EMPTY && v !== letter);
+        extras.forEach((v, k) => {
+          (listed[k] ??= {})[i] = v;
+        });
+      }
 
       if (style?.hidden) {
         hidden.push(i);
@@ -511,6 +581,8 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     .filter((a): a is string => typeof a === 'string')
     .map((a) => a.trim())
     .filter((a) => a.length > 0);
+  const alternates =
+    crosshareAlternates(parsed[ALTERNATES_KEY], grid) ?? listed;
 
   const notes =
     (optionalString(parsed.notes) ?? optionalString(parsed.intro))
@@ -529,6 +601,7 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     ...(vBars.length && { vBars: [...new Set(vBars)] }),
     ...(hBars.length && { hBars: [...new Set(hBars)] }),
     ...(contestAnswers.length && { contestAnswers }),
+    ...(alternates.length && { alternates }),
   };
 }
 
@@ -649,6 +722,17 @@ export function exportIpuz(
       }
     }
   }
+  // Each square an alternate solution changes accepts its letter there too.
+  const accepted = new Map<number, string[]>();
+  for (const alt of puzzle.alts ?? []) {
+    for (const [k, v] of Object.entries(alt)) {
+      const i = Number(k);
+      const values = accepted.get(i) ?? [];
+      if (!values.includes(v)) {
+        accepted.set(i, [...values, v]);
+      }
+    }
+  }
   const starts = startNumberMap(puzzle);
 
   const puzzleRows: IpuzCell[][] = [];
@@ -688,7 +772,12 @@ export function exportIpuz(
       const number = starts.get(i) ?? 0;
       const hasStyle = Object.keys(style).length > 0;
       puzzleRow.push(hasStyle ? { cell: number, style } : number);
-      solutionRow.push(letter === EMPTY ? 0 : letter);
+      const others = (accepted.get(i) ?? []).filter((v) => v !== letter);
+      if (letter !== EMPTY && others.length) {
+        solutionRow.push([letter, ...others]);
+      } else {
+        solutionRow.push(letter === EMPTY ? 0 : letter);
+      }
     }
     puzzleRows.push(puzzleRow);
     solutionRows.push(solutionRow);
@@ -722,6 +811,7 @@ export function exportIpuz(
       'revealAfter' in contest && {
         'org.crosshare:revealAfter': contest.revealAfter.toISOString(),
       }),
+    ...(puzzle.alts?.length && { [ALTERNATES_KEY]: puzzle.alts }),
   };
 
   return `${JSON.stringify(ipuz, null, 2)}\n`;

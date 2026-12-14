@@ -274,6 +274,8 @@ export type ExportProps = Pick<
   | 'vb'
   /** horizontal bars */
   | 'hb'
+  /** alternate solutions */
+  | 'alts'
 >;
 
 class PuzWriter {
