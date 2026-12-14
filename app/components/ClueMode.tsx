@@ -8,9 +8,12 @@ import { sizeTag } from '../lib/sizeTag.js';
 import { COVER_PIC } from '../lib/style.js';
 import { Timestamp } from '../lib/timestamp.js';
 import {
+  Direction,
   ONE_WEEK,
   dbCluesToClueTArray,
+  directionLabel,
   directionString,
+  entrySkipKey,
   removeClueSpecials,
 } from '../lib/types.js';
 import { allSolutions, isMetaSolution } from '../lib/utils.js';
@@ -24,9 +27,12 @@ import {
   SetBlogPostAction,
   SetClueAction,
   SetCommentsDisabledAction,
+  SetDiagonalsAction,
   SetGuestConstructorAction,
   SetNotesAction,
   SetPrivateAction,
+  SetSkipAction,
+  SetSkipDirectionAction,
   SetTagsAction,
   SetTitleAction,
   UpdateContestAction,
@@ -76,6 +82,7 @@ const ClueRow = (props: {
   dispatch: Dispatch<PuzzleAction>;
   entry: BuilderEntry;
   clues: Record<string, string[]>;
+  skipped: boolean;
 }) => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const word = props.entry.completedWord;
@@ -83,6 +90,8 @@ const ClueRow = (props: {
     throw new Error("shouldn't ever get here");
   }
   const clueText = props.clues[word]?.[props.idx] || '';
+  const skipKey = entrySkipKey(props.entry);
+  const skipId = word + '-' + props.idx + '-skip';
   return (
     <>
       <tr>
@@ -105,8 +114,9 @@ const ClueRow = (props: {
             data-testid={props.entry.completedWord + '-' + props.idx + '-input'}
             type="text"
             className="flex1"
-            placeholder="Enter a clue"
-            value={clueText}
+            placeholder={props.skipped ? 'Intentionally blank' : 'Enter a clue'}
+            value={props.skipped ? '' : clueText}
+            disabled={props.skipped}
             maxLength={MAX_STRING_LENGTH}
             updateValue={(s: string) => {
               const sca: SetClueAction = {
@@ -120,17 +130,37 @@ const ClueRow = (props: {
           />
           <LengthView
             maxLength={MAX_STRING_LENGTH}
-            value={props.clues[word]?.[props.idx] || ''}
+            value={props.skipped ? '' : props.clues[word]?.[props.idx] || ''}
             hideUntilWithin={30}
           />
         </td>
+        <td className={styles.skipCell}>
+          <label className={styles.skipLabel} htmlFor={skipId}>
+            <input
+              id={skipId}
+              type="checkbox"
+              checked={props.skipped}
+              onChange={(e) => {
+                const a: SetSkipAction = {
+                  type: 'SETSKIP',
+                  key: skipKey,
+                  skipped: e.target.checked,
+                };
+                props.dispatch(a);
+              }}
+            />{' '}
+            Intentionally Blank
+          </label>
+        </td>
         <td className={styles.suggestCell}>
-          <ButtonAsLink
-            onClick={() => {
-              setShowSuggestions(true);
-            }}
-            text="Suggest"
-          />
+          {props.skipped ? null : (
+            <ButtonAsLink
+              onClick={() => {
+                setShowSuggestions(true);
+              }}
+              text="Suggest"
+            />
+          )}
           {showSuggestions ? (
             <SuggestOverlay
               word={word}
@@ -157,7 +187,9 @@ const ClueRow = (props: {
         <td></td>
         <td></td>
         <td className="paddingBottom1em">
-          {clueText.startsWith('!#') ? (
+          {props.skipped ? (
+            <em>Intentionally blank — no clue published</em>
+          ) : clueText.startsWith('!#') ? (
             removeClueSpecials(clueText)
           ) : (
             <Markdown
@@ -169,7 +201,24 @@ const ClueRow = (props: {
               inline={true}
             />
           )}
+          <label className={styles.skipMobile} htmlFor={skipId + '-mobile'}>
+            <input
+              id={skipId + '-mobile'}
+              type="checkbox"
+              checked={props.skipped}
+              onChange={(e) => {
+                const a: SetSkipAction = {
+                  type: 'SETSKIP',
+                  key: skipKey,
+                  skipped: e.target.checked,
+                };
+                props.dispatch(a);
+              }}
+            />{' '}
+            Intentionally Blank
+          </label>
         </td>
+        <td className={styles.skipCell}></td>
         <td></td>
       </tr>
     </>
@@ -215,18 +264,26 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
       state.grid.sortedEntries,
       state.grid.entries,
       state.clues,
-      false
+      false,
+      state.skippedEntries
     );
     const clueArray = dbCluesToClueTArray(
       clueProps.ac,
       clueProps.an,
       clueProps.dc,
-      clueProps.dn
+      clueProps.dn,
+      undefined,
+      {
+        dac: clueProps.dac,
+        dan: clueProps.dan,
+        dlc: clueProps.dlc,
+        dln: clueProps.dln,
+      }
     );
     return addClues(state.grid, clueArray, (c: string) =>
       markdownToHast({ text: c })
     );
-  }, [state.grid, state.clues]);
+  }, [state.grid, state.clues, state.skippedEntries]);
 
   const contestAnswerError =
     state.contestAnswers &&
@@ -252,9 +309,19 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
           dispatch={props.dispatch}
           entry={e}
           clues={props.clues}
+          skipped={state.skippedEntries.has(entrySkipKey(e))}
         />
       );
     });
+
+  const skipToggleDirs = state.diagonals
+    ? [
+        Direction.Across,
+        Direction.Down,
+        Direction.Diagonal,
+        Direction.DiagonalDownLeft,
+      ]
+    : [Direction.Across, Direction.Down];
 
   if (addingAlternate) {
     return (
@@ -809,10 +876,62 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
           )}
 
           <h2 className="marginTop1em">Clues (use markdown for formatting):</h2>
+          <div className={styles.clueControls}>
+            <label className={styles.diagonalToggle}>
+              <input
+                type="checkbox"
+                checked={state.diagonals}
+                onChange={() => {
+                  const a: SetDiagonalsAction = {
+                    type: 'SETDIAGONALS',
+                    diagonals: !state.diagonals,
+                  };
+                  props.dispatch(a);
+                }}
+              />{' '}
+              Enable diagonal clues
+            </label>
+          </div>
           {props.completedEntries.length ? (
-            <table className="width100">
-              <tbody>{clueRows}</tbody>
-            </table>
+            <>
+              <table className="width100">
+                <tbody>{clueRows}</tbody>
+              </table>
+              <div className={styles.skipAllRow}>
+                <span className="marginRight0-5em">
+                  Bulk Mark Intentionally Blank:
+                </span>
+                {skipToggleDirs.map((dir) => (
+                  <Button
+                    key={dir}
+                    boring={true}
+                    className="marginRight0-5em marginBottom0-5em"
+                    text={
+                      dir === Direction.Diagonal ||
+                      dir === Direction.DiagonalDownLeft
+                        ? `Diagonal (${directionLabel(dir)})`
+                        : directionLabel(dir)
+                    }
+                    onClick={() => {
+                      const entries = props.completedEntries.filter(
+                        (e) => e.direction === dir
+                      );
+                      const allSkipped =
+                        entries.length > 0 &&
+                        entries.every((e) =>
+                          state.skippedEntries.has(entrySkipKey(e))
+                        );
+                      const a: SetSkipDirectionAction = {
+                        type: 'SETSKIPDIR',
+                        direction: dir,
+                        skipped: !allSkipped,
+                      };
+                      props.dispatch(a);
+                    }}
+                  />
+                ))}
+              </div>
+            </>
           ) : (
             <>
               <p>

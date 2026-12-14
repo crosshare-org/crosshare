@@ -218,6 +218,8 @@ const initializeState = (props: BuilderProps & AuthProps): BuilderState => {
     alternates: saved?.alternates ?? null,
     userTags: saved?.userTags ?? [],
     symmetry: saved?.symmetry,
+    diagonals: saved?.diagonals,
+    skippedEntries: saved?.skippedEntries,
   });
 };
 
@@ -407,6 +409,8 @@ export const Builder = (
       alternates: state.alternates,
       userTags: state.userTags,
       symmetry: state.symmetry,
+      diagonals: state.diagonals,
+      skippedEntries: Array.from(state.skippedEntries),
       contestAnswers: state.isContestPuzzle
         ? (state.contestAnswers ?? undefined)
         : undefined,
@@ -435,6 +439,8 @@ export const Builder = (
     state.grid.hBars,
     state.userTags,
     state.symmetry,
+    state.diagonals,
+    state.skippedEntries,
     state.isContestPuzzle,
     state.contestAnswers,
     state.contestHasPrize,
@@ -679,14 +685,17 @@ const PuzDownloadOverlay = (props: {
     gc: props.state.guestConstructor ?? undefined,
     vb: Array.from(props.state.grid.vBars),
     hb: Array.from(props.state.grid.hBars),
+    ...(props.state.diagonals && { dg: true }),
     ...getClueProps(
       props.state.grid.sortedEntries,
       props.state.grid.entries,
       props.state.clues,
-      false
+      false,
+      props.state.skippedEntries
     ),
   };
   const hasBars = props.state.grid.vBars.size || props.state.grid.hBars.size;
+  const hasDiagonals = props.state.diagonals;
   return (
     <Overlay closeCallback={props.cancel}>
       <h2>Export puzzle</h2>
@@ -696,6 +705,11 @@ const PuzDownloadOverlay = (props: {
       {hasBars ? (
         <p>
           Barred grids cannot be exported as .puz (.puz does not support bars).
+        </p>
+      ) : hasDiagonals ? (
+        <p>
+          Puzzles with diagonal clues cannot be exported as .puz (.puz does not
+          support diagonals).
         </p>
       ) : (
         <p>

@@ -1,8 +1,12 @@
 import { entryWord, hasUnches } from '../lib/gridBase.js';
 import { parseClueEnumeration, parseClueReferences } from '../lib/parse.js';
 import { emptySelection, hasMultipleCells } from '../lib/selection.js';
-import { BLOCK } from '../lib/types.js';
-import { ViewableEntry, entryString } from '../lib/viewableGrid.js';
+import { BLOCK, entrySkipKey } from '../lib/types.js';
+import {
+  ViewableEntry,
+  entryString,
+  relabelGridForSkips,
+} from '../lib/viewableGrid.js';
 import type { BuilderState } from './builderReducer.js';
 import type { GridInterfaceState } from './gridReducer.js';
 
@@ -20,6 +24,9 @@ export function postEdit(
 }
 
 export function validateGrid(state: BuilderState) {
+  const grid = relabelGridForSkips(state.grid, state.skippedEntries);
+  state = { ...state, grid };
+
   let gridIsComplete = true;
   const repeats = new Set<string>();
   let hasNoShortWords = true;
@@ -129,17 +136,25 @@ export function getWarningStats(state: BuilderState) {
   });
   const enumsExpected = missingEnums.size < numValidClues / 2;
 
+  // A cell is isolated only if it belongs to no entry in any enabled direction
+  // (including diagonals when those are on).
   const hasIsolatedCells = grid.entriesByCell.some(
-    ([across, down], index) =>
+    (crosses, index) =>
       grid.cells[index] !== BLOCK &&
-      across.entryIndex === null &&
-      down.entryIndex === null
+      crosses.every((cross) => cross.entryIndex === null)
   );
 
   return {
     shortWords,
     hasIsolatedCells,
-    hasUnches: hasUnches(grid) && !state.userTags.includes('cryptic'),
+    hasUnches:
+      !state.userTags.includes('cryptic') &&
+      hasUnches(grid, (entryIndex) => {
+        const entry = entries[entryIndex];
+        return (
+          entry !== undefined && !state.skippedEntries.has(entrySkipKey(entry))
+        );
+      }),
     unmatchedRefs,
     missingEnums: enumsExpected ? missingEnums : null,
     wrongEnums: enumsExpected ? wrongEnums : null,
