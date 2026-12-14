@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import util from 'util';
 import { exportFile, exportIpuz, importFile } from '../lib/converter.js';
 import { DBPuzzleT } from '../lib/dbtypes.js';
+import { ipuzContest } from '../lib/ipuz.js';
 import { Timestamp } from '../lib/timestamp.js';
 import { PuzzleInProgressStrictT } from '../lib/types.js';
 import { fromCells } from '../lib/viewableGrid.js';
@@ -251,6 +252,44 @@ test('test ipuz export writes shade and highlight colors', () => {
   ]);
 });
 
+test('test ipuz contest answers wait for the reveal', () => {
+  expect(ipuzContest(undefined, 1000, 2000)).toBeUndefined();
+  expect(ipuzContest([], 1000, 2000)).toBeUndefined();
+  expect(ipuzContest(['META'], 1000, 1000)).toEqual({ answers: ['META'] });
+  expect(ipuzContest(['META'], 1000, 999)).toEqual({
+    revealAfter: new Date(1000),
+  });
+});
+
+test('test ipuz export writes contest answers or when they open', () => {
+  const puzzle = toDBPuzzle({
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+  });
+  const read = (bytes: Uint8Array) =>
+    JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+
+  const plain = read(exportIpuz(puzzle));
+  expect(plain).not.toHaveProperty('answers');
+  expect(plain).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const open = read(exportIpuz(puzzle, { answers: ['META', 'ALT'] }));
+  expect(open.answers).toEqual(['META', 'ALT']);
+  expect(open).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const waiting = read(
+    exportIpuz(puzzle, {
+      revealAfter: new Date(Date.UTC(2026, 10, 21)),
+    })
+  );
+  expect(waiting).not.toHaveProperty('answers');
+  expect(waiting['org.crosshare:revealAfter']).toBe('2026-11-21T00:00:00.000Z');
+});
+
 test('test ipuz export lists the letters an alternate solution accepts', () => {
   const ipuz = JSON.parse(
     new TextDecoder().decode(
@@ -386,6 +425,32 @@ test('test ipuz export converts swatch colors to hex', () => {
     ],
     [3, 0],
   ]);
+});
+
+test('test ipuz import reads a meta answer', () => {
+  const read = (extra: Record<string, unknown>) =>
+    importFile(new TextEncoder().encode(JSON.stringify(tinyIpuz(extra))))
+      ?.contestAnswers;
+  expect(read({})).toBeUndefined();
+  expect(read({ answers: ['META', ' ALT ', '', 3] })).toEqual(['META', 'ALT']);
+  expect(read({ answer: 'ONLY' })).toEqual(['ONLY']);
+  expect(read({ answers: [] })).toBeUndefined();
+});
+
+test('test ipuz roundtrip keeps meta answers', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    contestAnswers: ['META', 'ALT'],
+  };
+  const back = importFile(
+    exportIpuz(toDBPuzzle(pip), { answers: pip.contestAnswers ?? [] })
+  );
+  expect(back?.contestAnswers).toEqual(pip.contestAnswers);
 });
 
 function tinyIpuz(overrides: Record<string, unknown> = {}) {

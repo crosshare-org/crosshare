@@ -21,6 +21,7 @@ import { ExportProps, exportFile, exportIpuz } from '../lib/converter.js';
 import { isTextInput } from '../lib/domUtils.js';
 import { entryAndCrossAtPosition, getCrosses, valAt } from '../lib/gridBase.js';
 import { usePersistedBoolean } from '../lib/hooks.js';
+import { IpuzContest } from '../lib/ipuz.js';
 import { fromLocalStorage } from '../lib/storage.js';
 import { PRIMARY } from '../lib/style.js';
 import {
@@ -625,12 +626,16 @@ const potentialFill = (
   });
 };
 
-const FileDownloadLink = (props: ExportProps & { format: 'puz' | 'ipuz' }) => {
+const FileDownloadLink = (
+  props: ExportProps & { format: 'puz' | 'ipuz'; contest?: IpuzContest }
+) => {
   const [dataURI, setDataURI] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
     const data =
-      props.format === 'ipuz' ? exportIpuz(props) : exportFile(props);
+      props.format === 'ipuz'
+        ? exportIpuz(props, props.contest)
+        : exportFile(props);
     const reader = new FileReader();
     reader.addEventListener(
       'load',
@@ -688,12 +693,19 @@ const PuzDownloadOverlay = (props: {
     ),
   };
   const hasBars = props.state.grid.vBars.size || props.state.grid.hBars.size;
+  // the constructor's own download keeps the meta's answers, so a puzzle in
+  // progress can be exported and imported again without losing them
+  const answers = props.state.contestAnswers ?? [];
+  const contest = answers.length ? { answers } : undefined;
   return (
     <Overlay closeCallback={props.cancel}>
       <h2>Export puzzle</h2>
       <p>
-        <FileDownloadLink {...exportProps} format="ipuz" />
+        <FileDownloadLink {...exportProps} format="ipuz" contest={contest} />
       </p>
+      {contest ? (
+        <p>The .ipuz download includes this puzzle&apos;s meta answers.</p>
+      ) : null}
       {hasBars ? (
         <p>
           Barred grids cannot be exported as .puz (.puz does not support bars).

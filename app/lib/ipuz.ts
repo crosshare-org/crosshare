@@ -73,6 +73,8 @@ interface IpuzFile {
   puzzle?: unknown;
   solution?: unknown;
   clues?: unknown;
+  answer?: unknown;
+  answers?: unknown;
   [ALTERNATES_KEY]?: unknown;
 }
 
@@ -570,6 +572,15 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     mapper: (e) => e,
   });
 
+  // a meta's final answers: ipuz's "answers", or its single "answer"
+  const contestAnswers = (
+    Array.isArray(parsed.answers)
+      ? (parsed.answers as unknown[])
+      : [parsed.answer]
+  )
+    .filter((a): a is string => typeof a === 'string')
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0);
   const alternates =
     crosshareAlternates(parsed[ALTERNATES_KEY], grid) ?? listed;
 
@@ -589,6 +600,7 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     ...(hidden.length && { hidden }),
     ...(vBars.length && { vBars: [...new Set(vBars)] }),
     ...(hBars.length && { hBars: [...new Set(hBars)] }),
+    ...(contestAnswers.length && { contestAnswers }),
     ...(alternates.length && { alternates }),
   };
 }
@@ -667,7 +679,27 @@ function barredStyle(
   return barred;
 }
 
-export function exportIpuz(puzzle: IpuzExportable): string {
+// A contest (meta) puzzle's answers, as the ipuz export may show them: once
+// its reveal is open, as ipuz's "answers"; before then, only when they open.
+export type IpuzContest = { answers: string[] } | { revealAfter: Date };
+
+/** The contest fields for a puzzle's ipuz, if it is a meta: its answers once
+ * anyone may reveal them (revealAt, ms), else when that will be. */
+export function ipuzContest(
+  answers: string[] | undefined,
+  revealAt: number,
+  now: number
+): IpuzContest | undefined {
+  if (!answers?.length) {
+    return undefined;
+  }
+  return now >= revealAt ? { answers } : { revealAfter: new Date(revealAt) };
+}
+
+export function exportIpuz(
+  puzzle: IpuzExportable,
+  contest?: IpuzContest
+): string {
   const width = puzzle.w;
   const height = puzzle.h;
   const vBars = new Set(puzzle.vb ?? []);
@@ -772,12 +804,22 @@ export function exportIpuz(puzzle: IpuzExportable): string {
       Across: clueEntries(puzzle.an, puzzle.ac),
       Down: clueEntries(puzzle.dn, puzzle.dc),
     },
+    ...(contest && 'answers' in contest && { answers: contest.answers }),
+    // ipuz has no field for an answer still to come; this extension says the
+    // puzzle is a meta and when its answers will be in the file
+    ...(contest &&
+      'revealAfter' in contest && {
+        'org.crosshare:revealAfter': contest.revealAfter.toISOString(),
+      }),
     ...(puzzle.alts?.length && { [ALTERNATES_KEY]: puzzle.alts }),
   };
 
   return `${JSON.stringify(ipuz, null, 2)}\n`;
 }
 
-export function exportIpuzFile(puzzle: IpuzExportable): Uint8Array {
-  return new TextEncoder().encode(exportIpuz(puzzle));
+export function exportIpuzFile(
+  puzzle: IpuzExportable,
+  contest?: IpuzContest
+): Uint8Array {
+  return new TextEncoder().encode(exportIpuz(puzzle, contest));
 }
