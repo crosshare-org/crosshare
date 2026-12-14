@@ -28,11 +28,12 @@ export default async function ipuz(req: NextApiRequest, res: NextApiResponse) {
   );
   res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
   // a meta's answers, once anyone may reveal them (as /api/reveal allows)
-  const publishedAt = (puzzle.pvu ?? puzzle.p).toMillis();
-  const contest = ipuzContest(
-    puzzle.ct_ans,
-    publishedAt + (puzzle.ct_rv_dl ?? 0),
-    Date.now()
-  );
+  const contest = puzzle.ct_ans?.length
+    ? ipuzContest(
+        puzzle.ct_ans,
+        (puzzle.pvu ?? puzzle.p).toMillis() + (puzzle.ct_rv_dl ?? 0),
+        Date.now()
+      )
+    : undefined;
   res.end(Buffer.from(exportIpuz(puzzle, contest)));
 }

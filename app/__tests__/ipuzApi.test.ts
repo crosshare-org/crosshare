@@ -8,9 +8,10 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 const getPuzzle = jest.fn<(id: string) => Promise<unknown>>();
 
 jest.unstable_mockModule('../lib/serverOnly.js', () => ({ getPuzzle }));
-jest.unstable_mockModule('../lib/converter.js', () => ({
-  exportIpuz: () => new TextEncoder().encode('{}'),
-}));
+const exportIpuz = jest.fn((_puzzle: unknown, _contest?: unknown) =>
+  new TextEncoder().encode('{}')
+);
+jest.unstable_mockModule('../lib/converter.js', () => ({ exportIpuz }));
 
 const { default: handler } = await import('../pages/api/ipuz/[puzzleId].js');
 
@@ -55,4 +56,29 @@ test('ipuz download is not served as application/json', async () => {
     'inline; filename="My Puzzle.ipuz"'
   );
   expect(res.end).toHaveBeenCalled();
+});
+
+test("ipuz download gives a meta's answers only once its reveal opens", async () => {
+  const at = (ms: number) => ({ toMillis: () => ms });
+  const hour = 60 * 60 * 1000;
+  const download = async (publishedAt: number) => {
+    getPuzzle.mockResolvedValue({
+      id: 'abc',
+      t: 'Meta',
+      p: at(publishedAt),
+      ct_ans: ['META'],
+      ct_rv_dl: hour,
+    });
+    exportIpuz.mockClear();
+    await handler(
+      { query: { puzzleId: 'abc' } } as unknown as NextApiRequest,
+      mockResponse() as unknown as NextApiResponse
+    );
+    return exportIpuz.mock.calls[0]?.[1];
+  };
+
+  expect(await download(Date.now() - 2 * hour)).toEqual({
+    answers: ['META'],
+  });
+  expect(await download(Date.now())).toHaveProperty('revealAfter');
 });
