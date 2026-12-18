@@ -11,7 +11,6 @@ export interface ColumnSpec<T> {
   header: string;
   sortable: boolean;
   content?: (row: T) => React.JSX.Element;
-  truncate?: boolean;
   width?: number;
 }
 
@@ -112,19 +111,10 @@ function RowComponent<T>({
       tabIndex={0}
     >
       {columns.map((col, i) => {
-        const content = col.content
-          ? col.content(value)
-          : String(value ? value[col.key] : 'error');
         return (
           <div
             key={i}
-            className={clsx(
-              styles.content,
-              col.truncate ? styles.truncate : ''
-            )}
-            title={
-              col.truncate && typeof content === 'string' ? content : undefined
-            }
+            className={styles.content}
             style={
               col.width
                 ? {
@@ -133,7 +123,9 @@ function RowComponent<T>({
                 : { flex: 1 }
             }
           >
-            {content}
+            {col.content
+              ? col.content(value)
+              : String(value ? value[col.key] : 'error')}
           </div>
         );
       })}
