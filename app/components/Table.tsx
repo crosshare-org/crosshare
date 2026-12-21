@@ -145,7 +145,7 @@ function Data<T>({
   const smallAndUp = useMatchMedia(SMALL_AND_UP_RULES);
   const largeAndUp = useMatchMedia(LARGE_AND_UP_RULES);
 
-  const size = largeAndUp ? 35 : smallAndUp ? 50 : 75;
+  const size = largeAndUp ? 25 : smallAndUp ? 50 : 75;
 
   return (
     <List

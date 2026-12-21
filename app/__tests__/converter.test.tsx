@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import util from 'util';
 import { exportFile, exportIpuz, importFile } from '../lib/converter.js';
 import { DBPuzzleT } from '../lib/dbtypes.js';
+import { ipuzContest } from '../lib/ipuz.js';
 import { Timestamp } from '../lib/timestamp.js';
 import { PuzzleInProgressStrictT } from '../lib/types.js';
 import { fromCells } from '../lib/viewableGrid.js';
@@ -57,6 +58,7 @@ function toDBPuzzle(pip: PuzzleInProgressStrictT): DBPuzzleT {
     ...(pip.notes && { cn: pip.notes }),
     ...(pip.vBars?.length && { vb: pip.vBars }),
     ...(pip.hBars?.length && { hb: pip.hBars }),
+    ...(pip.alternates?.length && { alts: pip.alternates }),
   };
   if (pip.cellStyles) {
     puzzle.sty = Object.fromEntries(
@@ -272,6 +274,153 @@ test('test .ipuz import diagonal-example', async () => {
     },
   });
 });
+
+test('test ipuz contest answers wait for the reveal', () => {
+  expect(ipuzContest(undefined, 1000, 2000)).toBeUndefined();
+  expect(ipuzContest([], 1000, 2000)).toBeUndefined();
+  expect(ipuzContest(['META'], 1000, 1000)).toEqual({ answers: ['META'] });
+  expect(ipuzContest(['META'], 1000, 999)).toEqual({
+    revealAfter: new Date(1000),
+  });
+});
+
+test('test ipuz export writes contest answers or when they open', () => {
+  const puzzle = toDBPuzzle({
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+  });
+  const read = (bytes: Uint8Array) =>
+    JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+
+  const plain = read(exportIpuz(puzzle));
+  expect(plain).not.toHaveProperty('answers');
+  expect(plain).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const open = read(exportIpuz(puzzle, { answers: ['META', 'ALT'] }));
+  expect(open.answers).toEqual(['META', 'ALT']);
+  expect(open).not.toHaveProperty('org.crosshare:revealAfter');
+
+  const waiting = read(
+    exportIpuz(puzzle, {
+      revealAfter: new Date(Date.UTC(2026, 10, 21)),
+    })
+  );
+  expect(waiting).not.toHaveProperty('answers');
+  expect(waiting['org.crosshare:revealAfter']).toBe('2026-11-21T00:00:00.000Z');
+});
+
+test('test ipuz export lists the letters an alternate solution accepts', () => {
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz({
+        ...toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Alternates',
+          notes: null,
+          clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+        }),
+        alts: [{ 0: 'X', 3: 'Y' }, { 0: 'Z' }, { 3: 'D' }],
+      })
+    )
+  ) as { solution: unknown[][] };
+  expect(ipuz.solution).toEqual([
+    [['A', 'X', 'Z'], 'B'],
+    ['C', ['D', 'Y']],
+  ]);
+});
+
+test('test ipuz import reads a square that accepts several letters', () => {
+  const pip = importFile(
+    new TextEncoder().encode(
+      JSON.stringify(
+        tinyIpuz({
+          solution: [
+            [['A', 'X', 'Z'], 'B'],
+            ['C', { value: ['D', 'Y'] }],
+          ],
+        })
+      )
+    )
+  );
+  expect(pip?.grid).toEqual(['A', 'B', 'C', 'D']);
+  // which squares change together isn't in the file: the nth alternate
+  // takes every square's nth extra letter
+  expect(pip?.alternates).toEqual([{ 0: 'X', 3: 'Y' }, { 0: 'Z' }]);
+});
+
+test('test ipuz export writes Crosshare alternates as an extension', () => {
+  const alts: Record<string, string>[] = [{ 0: 'X', 3: 'Y' }, { 0: 'Z' }];
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz({
+        ...toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Alternates',
+          notes: null,
+          clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+        }),
+        alts,
+      })
+    )
+  ) as Record<string, unknown>;
+  expect(ipuz['org.crosshare:alternates']).toEqual([
+    { 0: 'X', 3: 'Y' },
+    { 0: 'Z' },
+  ]);
+});
+
+test('test ipuz roundtrip keeps separate alternates', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Trick or treat',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    alternates: [{ 0: 'X' }, { 3: 'Y' }, { 0: 'Z', 3: 'W' }],
+  };
+  const back = importFile(exportIpuz(toDBPuzzle(pip)));
+  expect(back?.alternates).toEqual(pip.alternates);
+});
+
+test('test ipuz import falls back to lists if the extension is bad', () => {
+  const solution = [
+    [['A', 'X'], 'B'],
+    ['C', ['D', 'Y']],
+  ];
+  for (const bad of [[{ 9: 'X' }], [{ 0: 7 }], [{}], [{ 0: '' }], 'nope', []]) {
+    const pip = importFile(
+      new TextEncoder().encode(
+        JSON.stringify(tinyIpuz({ solution, 'org.crosshare:alternates': bad }))
+      )
+    );
+    expect(pip?.alternates).toEqual([{ 0: 'X', 3: 'Y' }]);
+  }
+});
+
+test('test ipuz roundtrip keeps a single alternate solution', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Schrodinger',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    alternates: [{ 1: 'X', 3: 'Y' }],
+  };
+  const back = importFile(exportIpuz(toDBPuzzle(pip)));
+  expect(back?.grid).toEqual(pip.grid);
+  expect(back?.alternates).toEqual(pip.alternates);
+});
+
 test('test ipuz export converts swatch colors to hex', () => {
   const ipuz = JSON.parse(
     new TextDecoder().decode(
@@ -299,6 +448,32 @@ test('test ipuz export converts swatch colors to hex', () => {
     ],
     [3, 0],
   ]);
+});
+
+test('test ipuz import reads a meta answer', () => {
+  const read = (extra: Record<string, unknown>) =>
+    importFile(new TextEncoder().encode(JSON.stringify(tinyIpuz(extra))))
+      ?.contestAnswers;
+  expect(read({})).toBeUndefined();
+  expect(read({ answers: ['META', ' ALT ', '', 3] })).toEqual(['META', 'ALT']);
+  expect(read({ answer: 'ONLY' })).toEqual(['ONLY']);
+  expect(read({ answers: [] })).toBeUndefined();
+});
+
+test('test ipuz roundtrip keeps meta answers', () => {
+  const pip: PuzzleInProgressStrictT = {
+    width: 2,
+    height: 2,
+    grid: ['A', 'B', 'C', 'D'],
+    title: 'Meta',
+    notes: null,
+    clues: { AB: ['ab'], CD: ['cd'], AC: ['ac'], BD: ['bd'] },
+    contestAnswers: ['META', 'ALT'],
+  };
+  const back = importFile(
+    exportIpuz(toDBPuzzle(pip), { answers: pip.contestAnswers ?? [] })
+  );
+  expect(back?.contestAnswers).toEqual(pip.contestAnswers);
 });
 
 function tinyIpuz(overrides: Record<string, unknown> = {}) {
