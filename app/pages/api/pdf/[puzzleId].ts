@@ -5,7 +5,7 @@ import {
   ALL_DIRECTIONS,
   Direction,
   PuzzleT,
-  directionLabel,
+  directionString,
   getClueText,
   puzzleFromDB,
 } from '../../../lib/types.js';
@@ -69,7 +69,7 @@ function layoutPDFClues(
         : [
             { label: '', clue: '' },
             {
-              label: dir === Direction.Down ? 'DOWN' : directionLabel(dir),
+              label: dir === Direction.Down ? 'DOWN' : directionString(dir),
               clue: '',
             },
           ];

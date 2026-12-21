@@ -8,17 +8,13 @@ import {
   MetaSubmissionForStatsViewT,
   PuzzleStatsViewT,
 } from '../lib/dbtypes.js';
+import { directionLabel } from '../lib/directionLabel.js';
 import { getDocRef } from '../lib/firebaseWrapper.js';
 import { entryAndCrossAtPosition } from '../lib/gridBase.js';
 import { useMatchMedia } from '../lib/hooks.js';
 import { markdownToHast } from '../lib/markdown/markdown.js';
 import { SMALL_AND_UP_RULES } from '../lib/style.js';
-import {
-  Direction,
-  PuzzleResult,
-  directionLabel,
-  fromKeyboardEvent,
-} from '../lib/types.js';
+import { Direction, PuzzleResult, fromKeyboardEvent } from '../lib/types.js';
 import {
   clsx,
   isMetaSolution,

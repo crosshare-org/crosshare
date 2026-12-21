@@ -124,20 +124,6 @@ export function directionString(dir: Direction): string {
   }
 }
 
-/** Display name for clue list headers. */
-export function directionLabel(dir: Direction): string {
-  switch (dir) {
-    case Direction.Across:
-      return 'Across';
-    case Direction.Down:
-      return 'Down';
-    case Direction.Diagonal:
-      return ARROW_SE;
-    case Direction.DiagonalDownLeft:
-      return ARROW_SW;
-  }
-}
-
 /**
  * Stable key for skipped (intentionally unclued) builder entries.
  * Uses start-cell coordinates so keys survive label renumbering.

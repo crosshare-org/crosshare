@@ -66,7 +66,7 @@ msgstr "Cuenta"
 msgid "Account / Settings"
 msgstr "Cuenta / Ajustes"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Across"
 msgstr "Horizontales"
 
@@ -226,7 +226,7 @@ msgstr "Delete"
 msgid "Display name updated"
 msgstr "Nombre visible actualizado"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Down"
 msgstr "Verticales"
 
@@ -237,6 +237,14 @@ msgstr "Descargar archivo .ipuz"
 #: components/Puzzle.tsx
 msgid "Download .puz File"
 msgstr "Descargar archivo .puz"
+
+#: components/Puzzle.tsx
+msgid "Draft Entry"
+msgstr "Entrada en borrador"
+
+#: components/Puzzle.tsx
+msgid "Drafting"
+msgstr "Borrador"
 
 #: components/Puzzle.tsx
 msgid "Edit"
@@ -253,18 +261,6 @@ msgstr "activar pistas horizontales"
 #: components/Puzzle.tsx
 msgid "Enter Rebus"
 msgstr "Ingresar jeroglífico"
-
-#: components/Puzzle.tsx
-msgid "Draft Entry"
-msgstr "Entrada en borrador"
-
-#: components/Puzzle.tsx
-msgid "Stop Draft Entry"
-msgstr "Dejar de usar borrador"
-
-#: components/Puzzle.tsx
-msgid "Drafting"
-msgstr "Borrador"
 
 #: components/Comments.tsx
 msgid "Enter your reply"
@@ -526,6 +522,10 @@ msgstr "Resuelto en"
 #: components/Puzzle.tsx
 msgid "Stats"
 msgstr "Estadísticas"
+
+#: components/Puzzle.tsx
+msgid "Stop Draft Entry"
+msgstr "Dejar de usar borrador"
 
 #: pages/tags/[...path].tsx
 msgid "Tagged Puzzles"

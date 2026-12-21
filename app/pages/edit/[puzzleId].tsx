@@ -53,7 +53,7 @@ import {
   logAsyncErrors,
 } from '../../lib/utils.js';
 import { ViewableEntry, addClues, fromCells } from '../../lib/viewableGrid.js';
-import styles from './editPuzzle.module.css';
+import styles from './editPuzzle.module.scss';
 
 export const getServerSideProps = withTranslation(() => {
   return Promise.resolve({ props: {} });

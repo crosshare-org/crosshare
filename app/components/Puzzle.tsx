@@ -43,6 +43,7 @@ import {
 import { ImEmbed } from 'react-icons/im';
 import { IoMdStats } from 'react-icons/io';
 import { PlayWithoutUserT } from '../lib/dbtypes.js';
+import { directionLabel } from '../lib/directionLabel.js';
 import { isTextInput } from '../lib/domUtils.js';
 import { getDocRef, signInAnonymously } from '../lib/firebaseWrapper.js';
 import {
@@ -66,7 +67,6 @@ import {
   CheatUnit,
   Direction,
   KeyK,
-  directionLabel,
   directionString,
   fromKeyString,
   fromKeyboardEvent,
@@ -809,12 +809,6 @@ export const Puzzle = ({
       if (entries.length === 0) {
         return [];
       }
-      const header =
-        dir === Direction.Across
-          ? t`Across`
-          : dir === Direction.Down
-            ? t`Down`
-            : directionLabel(dir);
       return [
         <ClueList
           key={dir}
@@ -829,7 +823,7 @@ export const Puzzle = ({
           grid={state.grid}
           showEntries={showEntries}
           conceal={shouldConceal}
-          header={header}
+          header={directionLabel(dir)}
           entries={entries}
           current={entry?.index}
           scrollToCross={scrollToCross}

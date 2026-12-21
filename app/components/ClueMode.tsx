@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import dynamic from 'next/dynamic';
 import { Dispatch, useMemo, useState } from 'react';
 import { FaInfoCircle, FaRegNewspaper } from 'react-icons/fa';
+import { directionLabel } from '../lib/directionLabel.js';
 import { markdownToHast } from '../lib/markdown/markdown.js';
 import { sizeTag } from '../lib/sizeTag.js';
 import { COVER_PIC } from '../lib/style.js';
@@ -11,7 +12,6 @@ import {
   Direction,
   ONE_WEEK,
   dbCluesToClueTArray,
-  directionLabel,
   directionString,
   entrySkipKey,
   removeClueSpecials,
@@ -41,7 +41,7 @@ import {
 import { PuzzleAction } from '../reducers/commonActions.js';
 import { AlternateSolutionEditor } from './AlternateSolutionEditor.js';
 import { Button, ButtonAsLink } from './Buttons.js';
-import styles from './ClueMode.module.css';
+import styles from './ClueMode.module.scss';
 import { DateTimePicker } from './DateTimePicker.js';
 import { GridContext } from './GridContext.js';
 import { SpinnerFinished } from './Icons.js';
