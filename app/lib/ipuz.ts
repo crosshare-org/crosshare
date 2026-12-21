@@ -9,8 +9,9 @@ import {
   directionIncrement,
   enabledDirections,
   ipuzDirectionKey,
+  isDiagonalDirection,
 } from './types.js';
-import { fromCells, getClueMap } from './viewableGrid.js';
+import { fromCells, getClueMap, uncluedSkipKeys } from './viewableGrid.js';
 
 export interface IpuzExportable {
   w: number;
@@ -522,6 +523,12 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     diagonals,
   });
 
+  // Diagonals are opt-in, so any without a clue in the file are left blank.
+  const skippedEntries = uncluedSkipKeys(
+    viewableGrid.entries.filter((e) => isDiagonalDirection(e.direction)),
+    parsedClues
+  );
+
   const notes =
     (optionalString(parsed.notes) ?? optionalString(parsed.intro))
       ?.replace(/(- )?created (on|with) \w+\.(com|org|net)/i, '')
@@ -535,6 +542,7 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     notes,
     clues: getClueMap(viewableGrid, parsedClues),
     ...(diagonals && { diagonals: true }),
+    ...(skippedEntries.length && { skippedEntries }),
     ...(Object.keys(styled).length && { cellStyles: styled }),
     ...(hidden.length && { hidden }),
     ...(vBars.length && { vBars: [...new Set(vBars)] }),

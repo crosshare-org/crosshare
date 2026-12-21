@@ -8,6 +8,7 @@ import {
   emptyCross,
   entriesFromCells,
   entryAtPosition,
+  isInBounds,
   isInDirection,
   isIndexInBounds,
   posForIndex,
@@ -25,6 +26,7 @@ import {
   PosAndDir,
   Position,
   Symmetry,
+  directionIncrement,
   directionString,
   entrySkipKey,
   isSamePosition,
@@ -165,10 +167,10 @@ export function retreatPosition<Entry extends ViewableEntry>(
     return { ...cell, dir: pos.dir };
   }
   if (grid.allowBlockEditing) {
-    const xincr = pos.dir === Direction.Across ? -1 : 0;
-    const yincr = pos.dir === Direction.Down ? -1 : 0;
-    if (pos.row + yincr >= 0 && pos.col + xincr >= 0) {
-      return { row: pos.row + yincr, col: pos.col + xincr, dir: pos.dir };
+    const incr = directionIncrement(pos.dir);
+    const prev = { row: pos.row - incr.row, col: pos.col - incr.col };
+    if (isInBounds(grid, prev)) {
+      return { ...prev, dir: pos.dir };
     }
     return pos;
   }
@@ -212,10 +214,10 @@ export function nextCell<Entry extends ViewableEntry>(
     return { ...cell, dir: pos.dir };
   }
   if (grid.allowBlockEditing) {
-    const xincr = pos.dir === Direction.Across ? 1 : 0;
-    const yincr = pos.dir === Direction.Down ? 1 : 0;
-    if (pos.row + yincr < grid.height && pos.col + xincr < grid.width) {
-      return { row: pos.row + yincr, col: pos.col + xincr, dir: pos.dir };
+    const incr = directionIncrement(pos.dir);
+    const next = { row: pos.row + incr.row, col: pos.col + incr.col };
+    if (isInBounds(grid, next)) {
+      return { ...next, dir: pos.dir };
     }
   }
   return pos;
@@ -288,9 +290,8 @@ export function moveToNextEntry<Entry extends ViewableEntry>(
 ): PosAndDir {
   const [currentEntry] = entryAtPosition(grid, pos);
   if (!currentEntry) {
-    const xincr = pos.dir === Direction.Across ? 1 : 0;
-    const yincr = pos.dir === Direction.Down ? 1 : 0;
-    let iincr = xincr + yincr * grid.width;
+    const incr = directionIncrement(pos.dir);
+    let iincr = incr.col + incr.row * grid.width;
     if (reverse) {
       iincr *= -1;
     }
@@ -700,22 +701,27 @@ export function getCluedEntries(
   });
 }
 
-export function getCluedAcrossAndDown(
-  clueMap: Record<string, string[]>,
+export function groupByDirection<Entry extends EntryBase>(
+  entries: Entry[]
+): Map<Direction, Entry[]> {
+  const map = new Map<Direction, Entry[]>();
+  for (const e of entries) {
+    const list = map.get(e.direction) ?? [];
+    list.push(e);
+    map.set(e.direction, list);
+  }
+  return map;
+}
+
+/** Skip keys for the entries that have no clue in `rawClues`. */
+export function uncluedSkipKeys(
   entries: ViewableEntry[],
-  sortedEntries: number[],
-  markdownToHast: (text: string) => Root
-): [CluedEntry[], CluedEntry[]] {
-  const cluedEntries = getCluedEntries(
-    clueMap,
-    entries,
-    sortedEntries,
-    markdownToHast
-  );
-  return [
-    cluedEntries.filter((e) => e.direction === Direction.Across),
-    cluedEntries.filter((e) => e.direction === Direction.Down),
-  ];
+  rawClues: ClueT[]
+): string[] {
+  const clues = cluesByDirection(rawClues);
+  return entries
+    .filter((e) => !clues[e.direction]?.has(e.labelNumber))
+    .map(entrySkipKey);
 }
 
 export function getClueMap<Entry extends ViewableEntry>(
@@ -723,6 +729,7 @@ export function getClueMap<Entry extends ViewableEntry>(
   rawClues: ClueT[]
 ): Record<string, string[]> {
   const result: Record<string, string[]> = {};
+  const wordCounts = new Map<string, number>();
   const clues = cluesByDirection(rawClues);
 
   for (const entryIndex of grid.sortedEntries) {
@@ -735,16 +742,19 @@ export function getClueMap<Entry extends ViewableEntry>(
     if (cluesForDir === undefined) {
       throw new Error('oob');
     }
+    const idx = wordCounts.get(entry.completedWord) ?? 0;
+    wordCounts.set(entry.completedWord, idx + 1);
     const clue = cluesForDir.get(entry.labelNumber);
     if (!clue) {
       continue;
     }
-    const prevVal = result[entry.completedWord];
-    if (prevVal === undefined) {
-      result[entry.completedWord] = [clue];
-    } else {
-      prevVal.push(clue);
+    // Clues are matched to repeated words by position, so leave blanks for any
+    // earlier occurrences of this word that are unclued.
+    const cluesForWord = (result[entry.completedWord] ??= []);
+    while (cluesForWord.length < idx) {
+      cluesForWord.push('');
     }
+    cluesForWord.push(clue);
   }
   return result;
 }

@@ -9,11 +9,12 @@ import { sizeTag } from '../lib/sizeTag.js';
 import { COVER_PIC } from '../lib/style.js';
 import { Timestamp } from '../lib/timestamp.js';
 import {
-  Direction,
   ONE_WEEK,
   dbCluesToClueTArray,
   directionString,
+  enabledDirections,
   entrySkipKey,
+  isDiagonalDirection,
   removeClueSpecials,
 } from '../lib/types.js';
 import { allSolutions, isMetaSolution } from '../lib/utils.js';
@@ -314,14 +315,7 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
       );
     });
 
-  const skipToggleDirs = state.diagonals
-    ? [
-        Direction.Across,
-        Direction.Down,
-        Direction.Diagonal,
-        Direction.DiagonalDownLeft,
-      ]
-    : [Direction.Across, Direction.Down];
+  const skipToggleDirs = enabledDirections(state.diagonals);
 
   if (addingAlternate) {
     return (
@@ -907,8 +901,7 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
                     boring={true}
                     className="marginRight0-5em marginBottom0-5em"
                     text={
-                      dir === Direction.Diagonal ||
-                      dir === Direction.DiagonalDownLeft
+                      isDiagonalDirection(dir)
                         ? `Diagonal (${directionLabel(dir)})`
                         : directionLabel(dir)
                     }

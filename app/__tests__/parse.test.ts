@@ -156,6 +156,7 @@ test.each([
       },
     ],
   },
+  { name: 'Has 2 diagonal lines', result: [] },
 ])('parseClueReferences', (opts) => {
   expect(parseClueReferences(opts.name)).toEqual(opts.result);
 });

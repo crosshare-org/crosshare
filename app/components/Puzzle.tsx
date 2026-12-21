@@ -47,8 +47,8 @@ import { directionLabel } from '../lib/directionLabel.js';
 import { isTextInput } from '../lib/domUtils.js';
 import { getDocRef, signInAnonymously } from '../lib/firebaseWrapper.js';
 import {
-  entryAndCrossAtPosition,
   entryIndexAtPosition,
+  entryOrFallbackAtPosition,
 } from '../lib/gridBase.js';
 import {
   useDarkModeControl,
@@ -85,6 +85,7 @@ import {
   fromCells,
   getEntryToClueMap,
   getRefs,
+  groupByDirection,
 } from '../lib/viewableGrid.js';
 import { KeypressAction, PuzzleAction } from '../reducers/commonActions.js';
 import { PasteAction } from '../reducers/gridReducer.js';
@@ -722,14 +723,10 @@ export const Puzzle = ({
   );
   useEventListener('paste', pasteHandler);
 
-  const [activeEntry, cross] = entryAndCrossAtPosition(
-    state.grid,
-    state.active
-  );
-  if (activeEntry === null && cross !== null) {
+  const entry = entryOrFallbackAtPosition(state.grid, state.active);
+  if (entry !== null && entry.direction !== state.active.dir) {
     dispatch({ type: 'CHANGEDIRECTION' });
   }
-  const entry = activeEntry ?? cross;
 
   const keyboardHandler = useCallback(
     (key: string) => {
@@ -742,15 +739,10 @@ export const Puzzle = ({
     [dispatch]
   );
 
-  const entriesByDirection = useMemo(() => {
-    const map = new Map<Direction, typeof state.grid.entries>();
-    for (const e of state.grid.entries) {
-      const list = map.get(e.direction) ?? [];
-      list.push(e);
-      map.set(e.direction, list);
-    }
-    return map;
-  }, [state.grid.entries]);
+  const entriesByDirection = useMemo(
+    () => groupByDirection(state.grid.entries),
+    [state.grid.entries]
+  );
 
   const { isEmbed } = useContext(EmbedContext);
 
@@ -1125,7 +1117,9 @@ export const Puzzle = ({
                 ''
               ) : (
                 <>
-                  {puzzle.hBars.length || puzzle.vBars.length ? (
+                  {puzzle.hBars.length ||
+                  puzzle.vBars.length ||
+                  puzzle.diagonals ? (
                     ''
                   ) : (
                     <TopBarDropDownLinkSimpleA

@@ -10,18 +10,29 @@ import {
 } from '../lib/dbtypes.js';
 import { directionLabel } from '../lib/directionLabel.js';
 import { getDocRef } from '../lib/firebaseWrapper.js';
-import { entryAndCrossAtPosition } from '../lib/gridBase.js';
+import { entryOrFallbackAtPosition } from '../lib/gridBase.js';
 import { useMatchMedia } from '../lib/hooks.js';
 import { markdownToHast } from '../lib/markdown/markdown.js';
 import { SMALL_AND_UP_RULES } from '../lib/style.js';
-import { Direction, PuzzleResult, fromKeyboardEvent } from '../lib/types.js';
+import {
+  Direction,
+  PuzzleResult,
+  entrySkipKey,
+  fromKeyboardEvent,
+} from '../lib/types.js';
 import {
   clsx,
   isMetaSolution,
   logAsyncErrors,
   timeString,
 } from '../lib/utils.js';
-import { fromCells, getClueMap, getCluedEntries } from '../lib/viewableGrid.js';
+import {
+  fromCells,
+  getClueMap,
+  getCluedEntries,
+  groupByDirection,
+  uncluedSkipKeys,
+} from '../lib/viewableGrid.js';
 import {
   BuilderState,
   builderReducer,
@@ -278,6 +289,8 @@ const initializeState = (props: PuzzleStatsProps): BuilderState => {
     alternates: null,
     userTags: [],
     diagonals: props.puzzle.diagonals,
+    // Entries published without a clue were intentionally left blank
+    skippedEntries: uncluedSkipKeys(viewableGrid.entries, props.puzzle.clues),
   });
 };
 
@@ -297,14 +310,10 @@ const PuzzleStats = (props: PuzzleStatsProps): React.JSX.Element => {
   );
   useEventListener('keydown', physicalKeyboardHandler);
 
-  const [activeEntry, cross] = entryAndCrossAtPosition(
-    state.grid,
-    state.active
-  );
-  if (activeEntry === null && cross !== null) {
+  const entry = entryOrFallbackAtPosition(state.grid, state.active);
+  if (entry !== null && entry.direction !== state.active.dir) {
     dispatch({ type: 'CHANGEDIRECTION' });
   }
-  const entry = activeEntry ?? cross;
 
   const cluedEntries = useMemo(() => {
     return getCluedEntries(
@@ -312,18 +321,18 @@ const PuzzleStats = (props: PuzzleStatsProps): React.JSX.Element => {
       state.grid.entries,
       state.grid.sortedEntries,
       (c: string) => markdownToHast({ text: c })
-    );
-  }, [state.grid.entries, state.grid.sortedEntries, state.clues]);
+    ).filter((e) => !state.skippedEntries.has(entrySkipKey(e)));
+  }, [
+    state.grid.entries,
+    state.grid.sortedEntries,
+    state.clues,
+    state.skippedEntries,
+  ]);
 
-  const entriesByDirection = useMemo(() => {
-    const map = new Map<Direction, typeof cluedEntries>();
-    for (const e of cluedEntries) {
-      const list = map.get(e.direction) ?? [];
-      list.push(e);
-      map.set(e.direction, list);
-    }
-    return map;
-  }, [cluedEntries]);
+  const entriesByDirection = useMemo(
+    () => groupByDirection(cluedEntries),
+    [cluedEntries]
+  );
 
   const normalizedColors = useMemo(() => {
     const data =

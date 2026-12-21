@@ -77,6 +77,28 @@ export function hasUnches<Entry extends EntryBase>(
   return false;
 }
 
+/**
+ * Indexes of the visible cells that no clued entry (in any direction) covers.
+ */
+export function uncluedCells<Entry extends EntryBase>(
+  grid: GridBase<Entry> & { hidden: Set<number> },
+  isClued: (entryIndex: number) => boolean
+): number[] {
+  const unclued: number[] = [];
+  for (const [i, cell] of grid.cells.entries()) {
+    if (cell === BLOCK || grid.hidden.has(i)) {
+      continue;
+    }
+    const isCovered = grid.entriesByCell[i]?.some(
+      (c) => c.entryIndex !== null && isClued(c.entryIndex)
+    );
+    if (!isCovered) {
+      unclued.push(i);
+    }
+  }
+  return unclued;
+}
+
 function entriesByCellAt<Entry extends EntryBase>(
   grid: GridBase<Entry>,
   pos: Position
@@ -284,6 +306,23 @@ export function nextDirectionAtPosition<Entry extends EntryBase>(
     return dirs[0] ?? current;
   }
   return dirs[(idx + 1) % dirs.length] ?? current;
+}
+
+/**
+ * The entry in the active direction, or failing that the first entry through
+ * the cell in any direction. A cell might only be covered by a diagonal (or
+ * only by a down, etc.) so checking just the Across/Down cross isn't enough.
+ */
+export function entryOrFallbackAtPosition<Entry extends EntryBase>(
+  grid: GridBase<Entry>,
+  pos: PosAndDir
+): Entry | null {
+  const [entry] = entryAtPosition(grid, pos);
+  if (entry !== null) {
+    return entry;
+  }
+  const dir = nextDirectionAtPosition(grid, pos, pos.dir);
+  return entryAtPosition(grid, { ...pos, dir })[0];
 }
 
 export function getEntryCells<Entry extends EntryBase>(

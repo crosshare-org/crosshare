@@ -2,7 +2,12 @@ import equal from 'fast-deep-equal';
 import { cloneDeepWith } from 'lodash';
 import { DBPuzzleT } from '../lib/dbtypes.js';
 import { getDocId } from '../lib/firebaseWrapper.js';
-import { cellIndex, gridWithEntrySet, posForIndex } from '../lib/gridBase.js';
+import {
+  cellIndex,
+  gridWithEntrySet,
+  posForIndex,
+  uncluedCells,
+} from '../lib/gridBase.js';
 import { parseClueEnumeration } from '../lib/parse.js';
 import {
   GridSelection,
@@ -87,7 +92,7 @@ export interface BuilderState extends GridInterfaceState {
   undoIndex: number;
   cluesBackup: Record<string, string[]> | null;
   diagonals: boolean;
-  /** Intentionally unclued entries (`${direction}:${labelNumber}`). */
+  /** Intentionally unclued entries (entrySkipKey keys). */
   skippedEntries: Set<string>;
 }
 
@@ -564,6 +569,65 @@ function removeAnswer(answers: string[], toRemove: string): string[] {
   const updated = new Set(answers);
   updated.delete(normalizeAnswer(toRemove));
   return Array.from(updated.values());
+}
+
+/**
+ * Whether diagonals are enabled is a puzzle setting rather than an edit, so
+ * undo/redo keep the current value instead of the one in the history.
+ */
+function withDiagonals(grid: BuilderGrid, diagonals: boolean): BuilderGrid {
+  return grid.diagonals === diagonals
+    ? grid
+    : fromCells({ ...grid, diagonals });
+}
+
+/**
+ * Diagonal entries are opt-in, so mark any that a grid edit created as
+ * intentionally blank. If the edit just moved the start of an entry that was
+ * opted in then its replacement stays opted in.
+ */
+function skipNewDiagonals(prev: BuilderState, state: BuilderState) {
+  if (
+    !prev.diagonals ||
+    !state.diagonals ||
+    prev.grid.entries === state.grid.entries
+  ) {
+    return state;
+  }
+  const prevDiagonals = prev.grid.entries.filter((e) =>
+    isDiagonalDirection(e.direction)
+  );
+  const diagonals = state.grid.entries.filter((e) =>
+    isDiagonalDirection(e.direction)
+  );
+  const prevKeys = new Set(prevDiagonals.map(entrySkipKey));
+  const added = diagonals.filter((e) => !prevKeys.has(entrySkipKey(e)));
+  if (!added.length) {
+    return state;
+  }
+  const keys = new Set(diagonals.map(entrySkipKey));
+  const movedOptIns = new Set<string>();
+  for (const e of prevDiagonals) {
+    const key = entrySkipKey(e);
+    if (keys.has(key) || prev.skippedEntries.has(key)) {
+      continue;
+    }
+    for (const cell of e.cells) {
+      movedOptIns.add(`${e.direction}:${cellIndex(prev.grid, cell)}`);
+    }
+  }
+  const skippedEntries = new Set(state.skippedEntries);
+  for (const e of added) {
+    const wasOptedIn = e.cells.some((cell) =>
+      movedOptIns.has(`${e.direction}:${cellIndex(state.grid, cell)}`)
+    );
+    if (wasOptedIn) {
+      skippedEntries.delete(entrySkipKey(e));
+    } else {
+      skippedEntries.add(entrySkipKey(e));
+    }
+  }
+  return validateGrid({ ...state, skippedEntries });
 }
 
 function pushToHistory(state: BuilderState): BuilderState {
@@ -1171,19 +1235,7 @@ function _builderReducer(
           }
         }
       );
-      const hasUncluedLetters = state.grid.cells.some((cell, i) => {
-        if (cell === BLOCK || state.grid.hidden.has(i)) {
-          return false;
-        }
-        const crosses = state.grid.entriesByCell[i];
-        if (!crosses) {
-          return true;
-        }
-        return !crosses.some(
-          (c) => c.entryIndex !== null && cluedEntryIndexes.has(c.entryIndex)
-        );
-      });
-      if (hasUncluedLetters) {
+      if (uncluedCells(state.grid, (i) => cluedEntryIndexes.has(i)).length) {
         errors.push('Some letters are not clued');
       }
     }
@@ -1304,9 +1356,8 @@ function _builderReducer(
       ? state
       : validateGrid({
           ...state,
-          grid,
+          grid: withDiagonals(grid, state.diagonals),
           undoIndex,
-          diagonals: grid.diagonals,
         });
   }
   if (isRedoAction(action)) {
@@ -1319,9 +1370,8 @@ function _builderReducer(
       ? state
       : validateGrid({
           ...state,
-          grid,
+          grid: withDiagonals(grid, state.diagonals),
           undoIndex,
-          diagonals: grid.diagonals,
         });
   }
 
@@ -1343,8 +1393,13 @@ export function builderReducer(
   state: BuilderState,
   action: PuzzleAction
 ): BuilderState {
+  const prev = state;
   state = gridInterfaceReducer(state, action);
   state = _builderReducer(state, action);
+  // These replace the whole puzzle, along with its own skipped entries
+  if (!isNewPuzzleAction(action) && !isImportPuzAction(action)) {
+    state = skipNewDiagonals(prev, state);
+  }
   state = pushToHistory(state);
   return state;
 }

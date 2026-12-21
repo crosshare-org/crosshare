@@ -34,6 +34,7 @@ import { TagList } from '../../components/TagList.js';
 import { DefaultTopBar } from '../../components/TopBar.js';
 import { DBPuzzleT, DBPuzzleV } from '../../lib/dbtypes.js';
 import { getDocRef } from '../../lib/firebaseWrapper.js';
+import { cellIndex, uncluedCells } from '../../lib/gridBase.js';
 import { markdownToHast } from '../../lib/markdown/markdown.js';
 import { PathReporter } from '../../lib/pathReporter.js';
 import { COVER_PIC } from '../../lib/style.js';
@@ -52,7 +53,12 @@ import {
   isMetaSolution,
   logAsyncErrors,
 } from '../../lib/utils.js';
-import { ViewableEntry, addClues, fromCells } from '../../lib/viewableGrid.js';
+import {
+  ViewableEntry,
+  ViewableGrid,
+  addClues,
+  fromCells,
+} from '../../lib/viewableGrid.js';
 import styles from './editPuzzle.module.scss';
 
 export const getServerSideProps = withTranslation(() => {
@@ -232,7 +238,9 @@ const ClueRow = (props: {
   puzzleId: string;
   dbPuzzle: DBPuzzleT;
   entry: ViewableEntry;
+  grid: ViewableGrid<ViewableEntry>;
 }) => {
+  const { showSnackbar } = useSnackbar();
   const existing = clueForEntry(props.dbPuzzle, props.entry);
   const isSkipped = existing === undefined;
   const [editing, setEditing] = useState(false);
@@ -256,7 +264,28 @@ const ClueRow = (props: {
     setEditing(false);
   }
 
+  /** Solvers can't enter letters that no clue covers, so every one needs one. */
+  function wouldLeaveUncluedLetters() {
+    const unclued = new Set(
+      uncluedCells(props.grid, (i) => {
+        const e = props.grid.entries[i];
+        return (
+          e !== undefined &&
+          e.index !== props.entry.index &&
+          clueForEntry(props.dbPuzzle, e) !== undefined
+        );
+      })
+    );
+    return props.entry.cells.some((c) => unclued.has(cellIndex(props.grid, c)));
+  }
+
   async function handleSkipToggle(checked: boolean) {
+    if (checked && !isSkipped && wouldLeaveUncluedLetters()) {
+      showSnackbar(
+        `Can't leave ${word} blank: some of its letters aren't in any other clued entry`
+      );
+      return;
+    }
     setSubmitting(true);
     if (checked) {
       const next = removeClue(props.dbPuzzle, props.entry);
@@ -381,7 +410,6 @@ const PuzzleEditor = ({
   puzzle: PuzzleResult;
   dbPuzzle: DBPuzzleT;
 }) => {
-  const [togglingDiagonals, setTogglingDiagonals] = useState(false);
   const allEntriesGrid = useMemo(() => {
     return fromCells({
       mapper: (e) => e,
@@ -415,6 +443,7 @@ const PuzzleEditor = ({
         puzzleId={puzzle.id}
         key={`${e.direction}-${e.labelNumber}-${e.completedWord}`}
         entry={e}
+        grid={allEntriesGrid}
         dbPuzzle={dbPuzzle}
       />
     ));
@@ -495,29 +524,6 @@ const PuzzleEditor = ({
             }
           />
           <h3>Clues</h3>
-          <label className={styles.diagonalToggle}>
-            <input
-              type="checkbox"
-              checked={puzzle.diagonals}
-              disabled={togglingDiagonals}
-              onChange={logAsyncErrors(async (e) => {
-                setTogglingDiagonals(true);
-                if (e.target.checked) {
-                  await updateDoc(getDocRef('c', puzzle.id), { dg: true });
-                } else {
-                  await updateDoc(getDocRef('c', puzzle.id), {
-                    dg: deleteField(),
-                    dac: deleteField(),
-                    dan: deleteField(),
-                    dlc: deleteField(),
-                    dln: deleteField(),
-                  });
-                }
-                setTogglingDiagonals(false);
-              })}
-            />{' '}
-            Enable diagonal clues
-          </label>
           <table className="width100">
             <tbody>{clueRows}</tbody>
           </table>

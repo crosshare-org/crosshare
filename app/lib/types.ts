@@ -508,7 +508,7 @@ const PuzzleInProgressBaseV = t.intersection([
     commentsDisabled: t.boolean,
     symmetry: fromEnum('Symmetry', Symmetry),
     diagonals: t.boolean,
-    /** Intentionally unclued entries, as `${direction}:${labelNumber}` keys. */
+    /** Intentionally unclued entries, as entrySkipKey keys. */
     skippedEntries: t.array(t.string),
   }),
 ]);

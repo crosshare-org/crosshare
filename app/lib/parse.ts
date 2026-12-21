@@ -52,6 +52,11 @@ export const parseClueReferences = (text: string): ClueReferenceData[] => {
     if (!numSection) {
       throw new Error('missing numSection');
     }
+    // Require a hyphen for the bare word so that e.g. "2 diagonal lines" isn't
+    // treated as a reference.
+    if (dirString.toLowerCase() === 'diagonal' && !/-\s?$/.test(numSection)) {
+      continue;
+    }
     let numMatch: RegExpExecArray | null;
     const numRe = /\d+/g;
     while ((numMatch = numRe.exec(numSection)) !== null && numMatch[0]) {
