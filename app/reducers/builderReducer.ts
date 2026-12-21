@@ -677,19 +677,19 @@ export function getClueProps(
     switch (e.direction) {
       case Direction.Across:
         ac.push(clueString);
-        an.push(e.labelNumber);
+        an.push(e.gridNumber);
         break;
       case Direction.Down:
         dc.push(clueString);
-        dn.push(e.labelNumber);
+        dn.push(e.gridNumber);
         break;
       case Direction.Diagonal:
         dac.push(clueString);
-        dan.push(e.labelNumber);
+        dan.push(e.gridNumber);
         break;
       case Direction.DiagonalDownLeft:
         dlc.push(clueString);
-        dln.push(e.labelNumber);
+        dln.push(e.gridNumber);
         break;
     }
   });

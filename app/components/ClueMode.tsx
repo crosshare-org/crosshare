@@ -97,7 +97,7 @@ const ClueRow = (props: {
     <>
       <tr>
         <td className={styles.fixedCell}>
-          {props.entry.labelNumber}
+          {props.entry.labelNumber || ''}
           {directionString(props.entry.direction)}
         </td>
         <td className={styles.fixedCell}>
@@ -297,7 +297,7 @@ export const ClueMode = ({ state, ...props }: ClueModeProps) => {
   const clueRows = props.completedEntries
     .sort((e1, e2) =>
       e1.direction === e2.direction
-        ? e1.labelNumber - e2.labelNumber
+        ? e1.gridNumber - e2.gridNumber
         : e1.direction - e2.direction
     )
     .map((e) => {

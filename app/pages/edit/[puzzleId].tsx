@@ -58,6 +58,8 @@ import {
   ViewableGrid,
   addClues,
   fromCells,
+  relabelGridForSkips,
+  uncluedSkipKeys,
 } from '../../lib/viewableGrid.js';
 import styles from './editPuzzle.module.scss';
 
@@ -168,7 +170,7 @@ function clueForEntry(
   const { texts, nums } = clueFieldForDirection(entry.direction);
   const textArr = (dbPuzzle[texts] as string[] | undefined) ?? [];
   const numArr = (dbPuzzle[nums] as number[] | undefined) ?? [];
-  const idx = numArr.indexOf(entry.labelNumber);
+  const idx = numArr.indexOf(entry.gridNumber);
   return idx >= 0 ? textArr[idx] : undefined;
 }
 
@@ -205,15 +207,15 @@ function upsertClue(
   const { texts, nums } = clueFieldForDirection(entry.direction);
   const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
   const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
-  const idx = numArr.indexOf(entry.labelNumber);
+  const idx = numArr.indexOf(entry.gridNumber);
   if (idx >= 0) {
     textArr[idx] = clue;
   } else {
-    let insertAt = numArr.findIndex((n) => n > entry.labelNumber);
+    let insertAt = numArr.findIndex((n) => n > entry.gridNumber);
     if (insertAt < 0) {
       insertAt = numArr.length;
     }
-    numArr.splice(insertAt, 0, entry.labelNumber);
+    numArr.splice(insertAt, 0, entry.gridNumber);
     textArr.splice(insertAt, 0, clue);
   }
   return { texts: textArr, nums: numArr };
@@ -226,7 +228,7 @@ function removeClue(
   const { texts, nums } = clueFieldForDirection(entry.direction);
   const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
   const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
-  const idx = numArr.indexOf(entry.labelNumber);
+  const idx = numArr.indexOf(entry.gridNumber);
   if (idx >= 0) {
     textArr.splice(idx, 1);
     numArr.splice(idx, 1);
@@ -299,11 +301,11 @@ const ClueRow = (props: {
     setSubmitting(false);
   }
 
-  const skipId = `${props.entry.direction}-${props.entry.labelNumber}-skip`;
+  const skipId = `${props.entry.direction}-${props.entry.gridNumber}-skip`;
   return (
     <tr>
       <td className={styles.label}>
-        {props.entry.labelNumber}
+        {props.entry.labelNumber || ''}
         {directionString(props.entry.direction)}
       </td>
       <td className={styles.label}>
@@ -411,7 +413,7 @@ const PuzzleEditor = ({
   dbPuzzle: DBPuzzleT;
 }) => {
   const allEntriesGrid = useMemo(() => {
-    return fromCells({
+    const grid = fromCells({
       mapper: (e) => e,
       width: puzzle.size.cols,
       height: puzzle.size.rows,
@@ -425,6 +427,10 @@ const PuzzleEditor = ({
       hidden: new Set(puzzle.hidden),
       diagonals: puzzle.diagonals,
     });
+    return relabelGridForSkips(
+      grid,
+      new Set(uncluedSkipKeys(grid.entries, puzzle.clues))
+    );
   }, [puzzle]);
   const cluedGrid = useMemo(() => {
     return addClues(allEntriesGrid, puzzle.clues, (c: string) =>
@@ -435,13 +441,13 @@ const PuzzleEditor = ({
     .filter((e) => e.completedWord)
     .sort((e1, e2) =>
       e1.direction === e2.direction
-        ? e1.labelNumber - e2.labelNumber
+        ? e1.gridNumber - e2.gridNumber
         : e1.direction - e2.direction
     )
     .map((e) => (
       <ClueRow
         puzzleId={puzzle.id}
-        key={`${e.direction}-${e.labelNumber}-${e.completedWord}`}
+        key={`${e.direction}-${e.gridNumber}-${e.completedWord}`}
         entry={e}
         grid={allEntriesGrid}
         dbPuzzle={dbPuzzle}

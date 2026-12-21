@@ -33,7 +33,16 @@ import {
 } from './types.js';
 
 export interface ViewableEntry extends EntryBase {
+  /**
+   * The number shown to users. Only cells that start a clued entry get one, so
+   * it can change as entries are clued or left blank. 0 if there isn't one.
+   */
   labelNumber: number;
+  /**
+   * The number this entry would have if every entry was clued. It depends only
+   * on the grid, so it's what we use to match entries with stored clues.
+   */
+  gridNumber: number;
 }
 
 export interface CluedEntry extends ViewableEntry {
@@ -50,6 +59,8 @@ export interface ViewableGrid<
   cellStyles: Map<string, Set<number>>;
   hidden: Set<number>;
   mapper(entry: ViewableEntry): Entry;
+  /** Applied to the whole grid every time it's rebuilt by `fromCells`. */
+  finalize?(grid: ViewableGrid<ViewableEntry>): ViewableGrid<Entry>;
 }
 
 export interface CluedGrid extends ViewableGrid<CluedEntry> {
@@ -720,7 +731,7 @@ export function uncluedSkipKeys(
 ): string[] {
   const clues = cluesByDirection(rawClues);
   return entries
-    .filter((e) => !clues[e.direction]?.has(e.labelNumber))
+    .filter((e) => !clues[e.direction]?.has(e.gridNumber))
     .map(entrySkipKey);
 }
 
@@ -744,7 +755,7 @@ export function getClueMap<Entry extends ViewableEntry>(
     }
     const idx = wordCounts.get(entry.completedWord) ?? 0;
     wordCounts.set(entry.completedWord, idx + 1);
-    const clue = cluesForDir.get(entry.labelNumber);
+    const clue = cluesForDir.get(entry.gridNumber);
     if (!clue) {
       continue;
     }
@@ -873,7 +884,7 @@ export function addClues<Entry extends ViewableEntry>(
     if (cluesByDir === undefined) {
       throw new Error('oob');
     }
-    const clue = cluesByDir.get(entry.labelNumber);
+    const clue = cluesByDir.get(entry.gridNumber);
     // Entries without a published clue are omitted (partial cluing).
     if (clue === undefined) {
       continue;
@@ -885,7 +896,7 @@ export function addClues<Entry extends ViewableEntry>(
       : clueHasts(clue);
     if (clueHast === undefined) {
       throw new Error(
-        "Can't find hast for " + entry.labelNumber + ' ' + entry.direction
+        "Can't find hast for " + entry.gridNumber + ' ' + entry.direction
       );
     }
     oldToNew.set(entry.index, entries.length);
@@ -910,85 +921,65 @@ export function addClues<Entry extends ViewableEntry>(
     })
   );
 
-  // Only number cells that start a published clue.
-  const cellLabels = new Map<number, number>();
-  for (const entry of entries) {
-    const startPos = entry.cells[0];
-    if (startPos === undefined) {
-      continue;
-    }
-    const i = startPos.row * grid.width + startPos.col;
-    cellLabels.set(i, entry.labelNumber);
-  }
-
-  function mapper(e: Entry): CluedEntry {
-    const cluesByDir = clues[e.direction];
-    if (cluesByDir === undefined) {
-      throw new Error('oob');
-    }
-    const clue = cluesByDir.get(e.labelNumber);
-    if (clue === undefined) {
-      throw new Error(
-        "Can't find clue for " + e.labelNumber + ' ' + e.direction
-      );
-    }
-    const newIndex = oldToNew.get(e.index);
-    if (newIndex === undefined) {
-      throw new Error(
-        "Can't find clued entry for " + e.labelNumber + ' ' + e.direction
-      );
-    }
-    const clueHast = Array.isArray(clueHasts)
-      ? clueHasts[newIndex]
-      : clueHasts(clue);
-    if (clueHast === undefined) {
-      throw new Error(
-        "Can't find hast for " + e.labelNumber + ' ' + e.direction
-      );
-    }
-    return {
-      ...e,
-      index: newIndex,
-      clue,
-      clueHast,
-    };
-  }
-
   return {
     ...grid,
-    mapper: (e) => mapper(grid.mapper(e)),
+    mapper: (e) => ({
+      ...grid.mapper(e),
+      clue: '',
+      clueHast: { type: 'root', children: [] },
+    }),
+    // The mapper only sees one entry at a time, but unclued entries need to be
+    // dropped and the rest renumbered, so redo all of that on every rebuild.
+    finalize: (g) =>
+      addClues({ ...g, finalize: undefined }, rawClues, clueHasts),
     clues: rawClues,
     entriesByCell,
-    cellLabels,
+    ...numberEntries(grid.width, entries, () => true),
     sortedEntries: getSortedEntries(entries),
-    entries,
+  };
+}
+
+/** Number, in order, the cells that start an entry for which `isNumbered`. */
+function numberEntries<Entry extends ViewableEntry>(
+  width: number,
+  entries: Entry[],
+  isNumbered: (entry: Entry) => boolean
+): { entries: Entry[]; cellLabels: Map<number, number> } {
+  const startIndex = (entry: Entry) => {
+    const start = entry.cells[0];
+    if (start === undefined) {
+      throw new Error('oob');
+    }
+    return start.row * width + start.col;
+  };
+  const starts = new Set(entries.filter(isNumbered).map(startIndex));
+  const cellLabels = new Map(
+    [...starts].sort((a, b) => a - b).map((cell, i) => [cell, i + 1])
+  );
+  return {
+    entries: entries.map((e) => ({
+      ...e,
+      labelNumber: cellLabels.get(startIndex(e)) ?? 0,
+    })),
+    cellLabels,
   };
 }
 
 /**
- * Show cell numbers only for starts of non-skipped entries.
- * Keeps geometric entry.labelNumber values (so publish/solve round-trip
- * against an/dan/etc. stays stable) while matching solver display rules.
+ * Renumber the grid so that only starts of non-skipped entries get a number,
+ * matching what solvers will see.
  */
 export function relabelGridForSkips<
   Entry extends ViewableEntry,
   Grid extends ViewableGrid<Entry>,
 >(grid: Grid, skippedEntries: Set<string>): Grid {
-  const cellLabels = new Map<number, number>();
-  for (const entry of grid.entries) {
-    if (skippedEntries.has(entrySkipKey(entry))) {
-      continue;
-    }
-    const startPos = entry.cells[0];
-    if (startPos === undefined) {
-      continue;
-    }
-    const i = startPos.row * grid.width + startPos.col;
-    cellLabels.set(i, entry.labelNumber);
-  }
   return {
     ...grid,
-    cellLabels,
+    ...numberEntries(
+      grid.width,
+      grid.entries,
+      (e) => !skippedEntries.has(entrySkipKey(e))
+    ),
   };
 }
 
@@ -1029,17 +1020,19 @@ export function fromCells<
       input.mapper({
         ...baseEntry,
         labelNumber: entryLabel,
+        gridNumber: entryLabel,
       })
     );
   }
-  return {
+  const grid = {
     ...input,
     diagonals,
     sortedEntries: getSortedEntries(entries),
     entriesByCell,
     entries,
     cellLabels,
-  } as Grid; // TODO remove assertion after this is fixed: https://github.com/microsoft/TypeScript/issues/28884#issuecomment-448356158
+  } as unknown as Grid; // TODO remove assertion after this is fixed: https://github.com/microsoft/TypeScript/issues/28884#issuecomment-448356158
+  return grid.finalize ? (grid.finalize(grid) as Grid) : grid;
 }
 
 export function gridEqual(

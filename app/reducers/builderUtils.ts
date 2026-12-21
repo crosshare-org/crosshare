@@ -105,13 +105,15 @@ export function getWarningStats(state: BuilderState) {
 
   const gridEntries = new Set<string>();
   entries.forEach((entry) => {
-    gridEntries.add(entryString(entry));
+    if (!state.skippedEntries.has(entrySkipKey(entry))) {
+      gridEntries.add(entryString(entry));
+    }
   });
 
   let numValidClues = 0;
-  forEachCluedEntry(sortedEntries, entries, clues, (_entry, clue, word) => {
+  forEachCluedEntry(sortedEntries, entries, clues, (entry, clue, word) => {
     clue = clue.trim();
-    if (!clue) {
+    if (!clue || state.skippedEntries.has(entrySkipKey(entry))) {
       return;
     }
     numValidClues++;

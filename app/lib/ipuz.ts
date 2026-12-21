@@ -6,12 +6,17 @@ import {
   Direction,
   EMPTY,
   PuzzleInProgressStrictT,
-  directionIncrement,
-  enabledDirections,
+  entrySkipKey,
   ipuzDirectionKey,
   isDiagonalDirection,
 } from './types.js';
-import { fromCells, getClueMap, uncluedSkipKeys } from './viewableGrid.js';
+import {
+  ViewableEntry,
+  fromCells,
+  getClueMap,
+  relabelGridForSkips,
+  uncluedSkipKeys,
+} from './viewableGrid.js';
 
 export interface IpuzExportable {
   w: number;
@@ -577,8 +582,8 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     }
   }
 
-  const parsedClues = parseClues(parsed.clues);
-  const diagonals = parsedClues.some(
+  const fileClues = parseClues(parsed.clues);
+  const diagonals = fileClues.some(
     (c) => c.dir === Direction.Diagonal || c.dir === Direction.DiagonalDownLeft
   );
 
@@ -594,6 +599,11 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     mapper: (e) => e,
     diagonals,
   });
+  const parsedClues = toGridNumbers(
+    fileClues,
+    viewableGrid.entries,
+    puzzleGrid
+  );
 
   // Diagonals are opt-in, so any without a clue in the file are left blank.
   const skippedEntries = uncluedSkipKeys(
@@ -646,61 +656,67 @@ function clueEntries(
   }));
 }
 
-function startNumberMap(puzzle: IpuzExportable): Map<number, number> {
-  const starts = new Map<number, number>();
-  const width = puzzle.w;
-  const height = puzzle.h;
-  const grid = puzzle.g;
-  const vBars = new Set(puzzle.vb ?? []);
-  const hBars = new Set(puzzle.hb ?? []);
-  const diagonals = puzzle.dg === true;
+/** The exported puzzle's grid, numbered the same way solvers see it. */
+function numberedGrid(puzzle: IpuzExportable) {
+  const grid = fromCells({
+    cells: puzzle.g,
+    width: puzzle.w,
+    height: puzzle.h,
+    allowBlockEditing: false,
+    cellStyles: new Map<string, Set<number>>(),
+    hidden: new Set(puzzle.hdn),
+    vBars: new Set(puzzle.vb),
+    hBars: new Set(puzzle.hb),
+    mapper: (e) => e,
+    diagonals: puzzle.dg,
+  });
+  const clued = {
+    [Direction.Across]: puzzle.an,
+    [Direction.Down]: puzzle.dn,
+    [Direction.Diagonal]: puzzle.dan,
+    [Direction.DiagonalDownLeft]: puzzle.dln,
+  };
+  return relabelGridForSkips(
+    grid,
+    new Set(
+      grid.entries
+        .filter((e) => !clued[e.direction]?.includes(e.gridNumber))
+        .map(entrySkipKey)
+    )
+  );
+}
 
-  const isBlock = (i: number | undefined) =>
-    i === undefined || grid[i] === BLOCK;
-
-  const inBounds = (row: number, col: number) =>
-    row >= 0 && row < height && col >= 0 && col < width;
-
-  for (let i = 0; i < grid.length; i++) {
-    if (isBlock(i)) {
-      continue;
-    }
-    const col = i % width;
-    const row = Math.floor(i / width);
-    for (const dir of enabledDirections(diagonals)) {
-      const { row: yincr, col: xincr } = directionIncrement(dir);
-      const prevRow = row - yincr;
-      const prevCol = col - xincr;
-      const nextRow = row + yincr;
-      const nextCol = col + xincr;
-      const useBars = dir === Direction.Across || dir === Direction.Down;
-      const iBars = dir === Direction.Across ? vBars : hBars;
-      const prevId = prevRow * width + prevCol;
-      const nextId = nextRow * width + nextCol;
-      const prevIsStart =
-        !inBounds(prevRow, prevCol) ||
-        isBlock(prevId) ||
-        (useBars && iBars.has(prevId));
-      const nextIsOpen =
-        inBounds(nextRow, nextCol) &&
-        !isBlock(nextId) &&
-        !(useBars && iBars.has(i));
-      if (prevIsStart && nextIsOpen) {
-        starts.set(i, 0);
-        break;
-      }
-    }
+/**
+ * Convert clue numbers from the file into our own grid numbers.
+ *
+ * Files might only number cells that start a clued entry (ours do), so use the
+ * numbers in the file's grid to find which entry each clue is for. If those
+ * don't account for every clue then assume the numbering is the same as ours.
+ */
+function toGridNumbers(
+  clues: ClueT[],
+  entries: ViewableEntry[],
+  puzzleGrid: IpuzCell[][] | null
+): ClueT[] {
+  const entryByNumber = new Map<string, ViewableEntry>();
+  for (const entry of entries) {
+    const start = entry.cells[0];
+    const cell = start && puzzleGrid?.[start.row]?.[start.col];
+    const number =
+      cell !== null && typeof cell === 'object' && !Array.isArray(cell)
+        ? cell.cell
+        : cell;
+    entryByNumber.set(`${entry.direction}:${String(number)}`, entry);
   }
-
-  let next = 1;
-  for (let i = 0; i < grid.length; i++) {
-    if (!starts.has(i)) {
-      continue;
+  const converted: ClueT[] = [];
+  for (const clue of clues) {
+    const entry = entryByNumber.get(`${clue.dir}:${clue.num}`);
+    if (!entry) {
+      return clues;
     }
-    starts.set(i, next);
-    next += 1;
+    converted.push({ ...clue, num: entry.gridNumber });
   }
-  return starts;
+  return converted;
 }
 
 function barredStyle(
@@ -779,7 +795,11 @@ export function exportIpuz(
       }
     }
   }
-  const starts = startNumberMap(puzzle);
+  const numbered = numberedGrid(puzzle);
+  const shownNumbers = new Map(
+    numbered.entries.map((e) => [e.gridNumber, e.labelNumber])
+  );
+  const toShown = (nums: number[]) => nums.map((n) => shownNumbers.get(n) ?? n);
 
   const puzzleRows: IpuzCell[][] = [];
   const solutionRows: IpuzCell[][] = [];
@@ -815,7 +835,7 @@ export function exportIpuz(
         style.hidden = true;
       }
 
-      const number = starts.get(i) ?? 0;
+      const number = numbered.cellLabels.get(i) ?? 0;
       const hasStyle = Object.keys(style).length > 0;
       puzzleRow.push(hasStyle ? { cell: number, style } : number);
       const others = (accepted.get(i) ?? []).filter((v) => v !== letter);
@@ -837,8 +857,8 @@ export function exportIpuz(
   }
 
   const clues: Record<string, { number: number; clue: string }[]> = {
-    Across: clueEntries(puzzle.an, puzzle.ac),
-    Down: clueEntries(puzzle.dn, puzzle.dc),
+    Across: clueEntries(toShown(puzzle.an), puzzle.ac),
+    Down: clueEntries(toShown(puzzle.dn), puzzle.dc),
   };
   if (puzzle.dg) {
     const diagonalGroups: [
@@ -851,7 +871,7 @@ export function exportIpuz(
     ];
     for (const [dir, texts, nums] of diagonalGroups) {
       if (texts?.length && nums?.length) {
-        clues[ipuzDirectionKey(dir)] = clueEntries(nums, texts);
+        clues[ipuzDirectionKey(dir)] = clueEntries(toShown(nums), texts);
       }
     }
   }

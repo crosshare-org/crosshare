@@ -112,7 +112,7 @@ const PuzzleListItem = (props: PuzzleResult & { crypticMods: string[] }) => {
     const entry = grid.entries[entryIndex];
     return (
       entry !== undefined &&
-      (cluesByDir[entry.direction]?.has(entry.labelNumber) ?? false)
+      (cluesByDir[entry.direction]?.has(entry.gridNumber) ?? false)
     );
   });
   const clueMap = getClueMap(grid, props.clues);

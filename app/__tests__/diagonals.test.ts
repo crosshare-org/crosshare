@@ -3,11 +3,15 @@
  */
 
 import { entryOrFallbackAtPosition, uncluedCells } from '../lib/gridBase.js';
+import { exportFile, importFile } from '../lib/converter.js';
 import { exportIpuz, importIpuzText } from '../lib/ipuz.js';
 import {
   ClueT,
   Direction,
   KeyK,
+  Symmetry,
+  dbCluesToClueTArray,
+  directionString,
   entrySkipKey,
   isDiagonalDirection,
 } from '../lib/types.js';
@@ -16,6 +20,7 @@ import {
   addClues,
   fromCells,
   getClueMap,
+  gridWithNewChar,
   moveToNextEntry,
   uncluedSkipKeys,
 } from '../lib/viewableGrid.js';
@@ -24,6 +29,7 @@ import {
   SetDiagonalsAction,
   SetSkipAction,
   builderReducer,
+  getClueProps,
   initialBuilderState,
 } from '../reducers/builderReducer.js';
 import { KeypressAction, PuzzleAction } from '../reducers/commonActions.js';
@@ -228,4 +234,141 @@ test('moving on from a block works in diagonal directions', () => {
   expect(
     moveToNextEntry(grid, { row: 0, col: 0, dir: Direction.Diagonal })
   ).toEqual({ row: 1, col: 1, dir: Direction.Diagonal });
+});
+
+const label = (e: ViewableEntry) =>
+  `${e.labelNumber}${directionString(e.direction)} ${e.completedWord}`;
+
+test('numbers shift as entries are clued and left blank', () => {
+  let state = builderReducer(getState(), setDiagonals(true));
+  const labels = () => [...state.grid.cellLabels.entries()];
+  const skip = (key: string, skipped: boolean) => {
+    const action: SetSkipAction = { type: 'SETSKIP', key, skipped };
+    state = builderReducer(state, action);
+  };
+  // All diagonals are blank, so it's numbered like a regular grid
+  const regular = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 4],
+    [6, 5],
+  ];
+  expect(labels()).toEqual(regular);
+  // FH starts in the middle of the last column, ahead of GHI
+  const fh = `${Direction.DiagonalDownLeft}:1:2`;
+  skip(fh, false);
+  expect(labels()).toEqual([...regular.slice(0, 4), [5, 5], [6, 6]]);
+  skip(fh, true);
+  expect(labels()).toEqual(regular);
+  skip(`${Direction.Down}:0:1`, true);
+  expect(labels()).toEqual([
+    [0, 1],
+    [2, 2],
+    [3, 3],
+    [6, 4],
+  ]);
+});
+
+/** A state with a clue for (only) each of `words` */
+function cluedState(words: string[]) {
+  const state = builderReducer(getState(), setDiagonals(true));
+  return {
+    ...state,
+    clues: Object.fromEntries(words.map((w) => [w, [`Clue for ${w}`]])),
+  };
+}
+const WORDS = ['ABC', 'DEF', 'GHI', 'ADG', 'CFI', 'BD', 'AEI'];
+
+function publishedClues() {
+  const { grid, clues } = cluedState(WORDS);
+  return getClueProps(grid.sortedEntries, grid.entries, clues, true);
+}
+
+test('published clues reload onto the right entries, without gaps', () => {
+  const c = publishedClues();
+  const grid = addClues(
+    getGrid(LETTERS),
+    dbCluesToClueTArray(c.ac, c.an, c.dc, c.dn, undefined, c),
+    () => ({ type: 'root', children: [] })
+  );
+  for (const e of grid.entries) {
+    expect(e.clue).toBe(`Clue for ${e.completedWord}`);
+  }
+  expect(grid.entries.map(label).sort()).toEqual(
+    [
+      '1A ABC',
+      '1D ADG',
+      '1\u2198\uFE0E AEI',
+      '2\u2199\uFE0E BD',
+      '3D CFI',
+      '4A DEF',
+      '5A GHI',
+    ].sort()
+  );
+});
+
+test('entering a letter keeps a partially clued grid intact', () => {
+  const c = publishedClues();
+  const grid = addClues(
+    getGrid(LETTERS.map(() => ' ')),
+    dbCluesToClueTArray(c.ac, c.an, c.dc, c.dn, undefined, c),
+    () => ({ type: 'root', children: [] })
+  );
+  let updated = grid;
+  LETTERS.forEach((letter, i) => {
+    const pos = { row: Math.floor(i / 3), col: i % 3 };
+    updated = gridWithNewChar(updated, pos, letter, Symmetry.None);
+  });
+  const withoutFill = (g: typeof grid) =>
+    g.entries.map(({ index, gridNumber, labelNumber, cells, clue: c }) => ({
+      index,
+      gridNumber,
+      labelNumber,
+      cells,
+      clue: c,
+    }));
+  expect(withoutFill(updated)).toEqual(withoutFill(grid));
+  expect(updated.cellLabels).toEqual(grid.cellLabels);
+  for (const e of updated.entries) {
+    expect(e.clue).toBe(`Clue for ${e.completedWord}`);
+  }
+});
+
+test('a partially clued puzzle survives an ipuz round trip', () => {
+  const exported = exportIpuz({
+    w: 3,
+    h: 3,
+    g: LETTERS,
+    t: 'Title',
+    n: 'Author',
+    dg: true,
+    ...publishedClues(),
+  });
+  expect((JSON.parse(exported) as { puzzle: unknown }).puzzle).toEqual([
+    [1, 2, 3],
+    [4, 0, 0],
+    [5, 0, 0],
+  ]);
+  expect(importIpuzText(exported).clues).toEqual(cluedState(WORDS).clues);
+});
+
+test('unclued entries do not shift clues in a .puz', () => {
+  const exported = exportFile({
+    w: 3,
+    h: 3,
+    g: LETTERS,
+    t: 'Title',
+    n: 'Author',
+    ac: ['row 1', 'row 3'],
+    an: [1, 5],
+    dc: ['col 1', 'col 3'],
+    dn: [1, 3],
+  });
+  expect(importFile(exported)?.clues).toEqual({
+    ABC: ['row 1'],
+    GHI: ['row 3'],
+    ADG: ['col 1'],
+    CFI: ['col 3'],
+  });
 });

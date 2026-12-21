@@ -264,9 +264,7 @@ test('enabling diagonals auto-marks diagonal entries intentionally blank', () =>
     diagonals: false,
   };
   const orthogonalOnly = builderReducer(withDiagonals, disable);
-  expect(
-    [...withDiagonals.grid.cellLabels.keys()].sort((a, b) => a - b)
-  ).toEqual([...orthogonalOnly.grid.cellLabels.keys()].sort((a, b) => a - b));
+  expect(withDiagonals.grid.cellLabels).toEqual(orthogonalOnly.grid.cellLabels);
 });
 
 test('publish errors when some letters are not covered by any clue', () => {
