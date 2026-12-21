@@ -43,11 +43,12 @@ import {
 import { ImEmbed } from 'react-icons/im';
 import { IoMdStats } from 'react-icons/io';
 import { PlayWithoutUserT } from '../lib/dbtypes.js';
+import { directionLabel } from '../lib/directionLabel.js';
 import { isTextInput } from '../lib/domUtils.js';
 import { getDocRef, signInAnonymously } from '../lib/firebaseWrapper.js';
 import {
-  entryAndCrossAtPosition,
   entryIndexAtPosition,
+  entryOrFallbackAtPosition,
 } from '../lib/gridBase.js';
 import {
   useDarkModeControl,
@@ -84,6 +85,7 @@ import {
   fromCells,
   getEntryToClueMap,
   getRefs,
+  groupByDirection,
 } from '../lib/viewableGrid.js';
 import { KeypressAction, PuzzleAction } from '../reducers/commonActions.js';
 import { PasteAction } from '../reducers/gridReducer.js';
@@ -267,6 +269,7 @@ export const Puzzle = ({
           Object.entries(puzzle.cellStyles).map(([k, v]) => [k, new Set(v)])
         ),
         hidden: new Set(puzzle.hidden),
+        diagonals: puzzle.diagonals,
       }),
       puzzle.clues,
       puzzle.clueHasts
@@ -720,10 +723,9 @@ export const Puzzle = ({
   );
   useEventListener('paste', pasteHandler);
 
-  let [entry, cross] = entryAndCrossAtPosition(state.grid, state.active);
-  if (entry === null && cross !== null) {
+  const entry = entryOrFallbackAtPosition(state.grid, state.active);
+  if (entry !== null && entry.direction !== state.active.dir) {
     dispatch({ type: 'CHANGEDIRECTION' });
-    [entry, cross] = [cross, entry];
   }
 
   const keyboardHandler = useCallback(
@@ -737,16 +739,10 @@ export const Puzzle = ({
     [dispatch]
   );
 
-  const { acrossEntries, downEntries } = useMemo(() => {
-    return {
-      acrossEntries: state.grid.entries.filter(
-        (e) => e.direction === Direction.Across
-      ),
-      downEntries: state.grid.entries.filter(
-        (e) => e.direction === Direction.Down
-      ),
-    };
-  }, [state.grid.entries]);
+  const entriesByDirection = useMemo(
+    () => groupByDirection(state.grid.entries),
+    [state.grid.entries]
+  );
 
   const { isEmbed } = useContext(EmbedContext);
 
@@ -794,58 +790,60 @@ export const Puzzle = ({
   }
 
   const shouldConceal = state.currentTimeWindowStart === 0 && !state.success;
+
+  const renderClueLists = (
+    dirs: Direction[],
+    showEntries: boolean,
+    includeSharedProps: boolean
+  ) =>
+    dirs.flatMap((dir) => {
+      const entries = entriesByDirection.get(dir) ?? [];
+      if (entries.length === 0) {
+        return [];
+      }
+      return [
+        <ClueList
+          key={dir}
+          isEnteringRebus={
+            includeSharedProps ? state.isEnteringRebus : undefined
+          }
+          rebusValue={includeSharedProps ? state.rebusValue : undefined}
+          wasEntryClick={state.wasEntryClick}
+          refed={refed}
+          dimCompleted={true}
+          active={state.active}
+          grid={state.grid}
+          showEntries={showEntries}
+          conceal={shouldConceal}
+          header={directionLabel(dir)}
+          entries={entries}
+          current={entry?.index}
+          scrollToCross={scrollToCross}
+          dispatch={dispatch}
+          draftCells={includeSharedProps ? state.draftCells : undefined}
+          draftMode={includeSharedProps ? state.draftMode : undefined}
+        />,
+      ];
+    });
+
+  const leftDirs: Direction[] = [Direction.Across, Direction.Diagonal];
+  const rightDirs: Direction[] = [Direction.Down, Direction.DiagonalDownLeft];
+  const leftIsActive =
+    state.active.dir === Direction.Across ||
+    state.active.dir === Direction.Diagonal;
+
   if (state.clueView) {
     puzzleView = (
       <TwoCol
-        left={
-          <ClueList
-            isEnteringRebus={state.isEnteringRebus}
-            rebusValue={state.rebusValue}
-            wasEntryClick={state.wasEntryClick}
-            refed={refed}
-            dimCompleted={true}
-            active={state.active}
-            grid={state.grid}
-            showEntries={true}
-            conceal={shouldConceal}
-            header={t`Across`}
-            entries={acrossEntries}
-            current={entry?.index}
-            cross={cross?.index}
-            scrollToCross={scrollToCross}
-            dispatch={dispatch}
-            draftCells={state.draftCells}
-            draftMode={state.draftMode}
-          />
-        }
-        right={
-          <ClueList
-            isEnteringRebus={state.isEnteringRebus}
-            rebusValue={state.rebusValue}
-            wasEntryClick={state.wasEntryClick}
-            refed={refed}
-            dimCompleted={true}
-            active={state.active}
-            grid={state.grid}
-            showEntries={true}
-            conceal={shouldConceal}
-            header={t`Down`}
-            entries={downEntries}
-            current={entry?.index}
-            cross={cross?.index}
-            scrollToCross={scrollToCross}
-            dispatch={dispatch}
-            draftCells={state.draftCells}
-            draftMode={state.draftMode}
-          />
-        }
+        left={<>{renderClueLists(leftDirs, true, true)}</>}
+        right={<>{renderClueLists(rightDirs, true, true)}</>}
       />
     );
   } else {
     const hast = entry && puzzle.clueHasts[entry.index];
     puzzleView = (
       <SquareAndCols
-        leftIsActive={state.active.dir === Direction.Across}
+        leftIsActive={leftIsActive}
         dispatch={dispatch}
         aspectRatio={state.grid.width / state.grid.height}
         square={
@@ -872,40 +870,8 @@ export const Puzzle = ({
             shouldConceal={shouldConceal}
           />
         }
-        left={
-          <ClueList
-            wasEntryClick={state.wasEntryClick}
-            scrollToCross={scrollToCross}
-            refed={refed}
-            dimCompleted={true}
-            active={state.active}
-            grid={state.grid}
-            showEntries={false}
-            conceal={shouldConceal}
-            header={t`Across`}
-            entries={acrossEntries}
-            current={entry?.index}
-            cross={cross?.index}
-            dispatch={dispatch}
-          />
-        }
-        right={
-          <ClueList
-            wasEntryClick={state.wasEntryClick}
-            scrollToCross={scrollToCross}
-            refed={refed}
-            dimCompleted={true}
-            active={state.active}
-            grid={state.grid}
-            showEntries={false}
-            conceal={shouldConceal}
-            header={t`Down`}
-            entries={downEntries}
-            current={entry?.index}
-            cross={cross?.index}
-            dispatch={dispatch}
-          />
-        }
+        left={<>{renderClueLists(leftDirs, false, false)}</>}
+        right={<>{renderClueLists(rightDirs, false, false)}</>}
       />
     );
   }
@@ -1151,7 +1117,9 @@ export const Puzzle = ({
                 ''
               ) : (
                 <>
-                  {puzzle.hBars.length || puzzle.vBars.length ? (
+                  {puzzle.hBars.length ||
+                  puzzle.vBars.length ||
+                  puzzle.diagonals ? (
                     ''
                   ) : (
                     <TopBarDropDownLinkSimpleA
