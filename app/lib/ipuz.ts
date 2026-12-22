@@ -1,4 +1,8 @@
 import { parseToRgba } from 'color2k';
+import { Nodes } from 'mdast';
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import {
   ALLOWABLE_GRID_CHARS,
   BLOCK,
@@ -605,13 +609,60 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
   };
 }
 
+const IPUZ_HTML_TAG =
+  /^<(?:\/?(?:b|i|s|u|em|strong|big|small|sup|sub)|br\s*\/?)>$/i;
+const clueMarkdownParser = unified().use(remarkParse).use([remarkGfm]);
+
+function escapeIpuzHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function mdastToIpuzHtml(node: Nodes): string {
+  const children = (nodes: Nodes[]) => nodes.map(mdastToIpuzHtml).join('');
+
+  switch (node.type) {
+    case 'text':
+      return escapeIpuzHtml(node.value);
+    case 'emphasis':
+      return `<i>${children(node.children)}</i>`;
+    case 'strong':
+      return `<b>${children(node.children)}</b>`;
+    case 'delete':
+      return `<s>${children(node.children)}</s>`;
+    case 'break':
+      return '<br>';
+    case 'html':
+      return IPUZ_HTML_TAG.test(node.value.trim())
+        ? node.value.trim()
+        : escapeIpuzHtml(node.value);
+    case 'inlineCode':
+    case 'code':
+      return escapeIpuzHtml(node.value);
+    case 'image':
+    case 'imageReference':
+      return escapeIpuzHtml(node.alt ?? '');
+    case 'link':
+    case 'linkReference':
+      return children(node.children);
+    default:
+      return 'children' in node ? children(node.children) : '';
+  }
+}
+
+function clueToIpuzHtml(clue: string): string {
+  return mdastToIpuzHtml(clueMarkdownParser.parse(clue));
+}
+
 function clueEntries(
   numbers: number[],
   texts: string[]
 ): { number: number; clue: string }[] {
   return numbers.map((number, i) => ({
     number,
-    clue: texts[i] ?? '',
+    clue: clueToIpuzHtml(texts[i] ?? ''),
   }));
 }
 

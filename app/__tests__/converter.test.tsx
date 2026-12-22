@@ -252,6 +252,38 @@ test('test ipuz export writes shade and highlight colors', () => {
   ]);
 });
 
+test('test ipuz export converts clue markup to HTML', () => {
+  const ipuz = JSON.parse(
+    new TextDecoder().decode(
+      exportIpuz(
+        toDBPuzzle({
+          width: 2,
+          height: 2,
+          grid: ['A', 'B', 'C', 'D'],
+          title: 'Clues',
+          notes: null,
+          clues: {
+            AB: ['_italic_ and **bold**'],
+            CD: ['A & B < C'],
+            AC: ['__bold__ and *italic*'],
+            BD: ['<i>already</i> and ~~gone~~'],
+          },
+        })
+      )
+    )
+  ) as { clues: Record<string, [number, string][]> };
+  expect(ipuz.clues).toEqual({
+    Across: [
+      [1, '<i>italic</i> and <b>bold</b>'],
+      [3, 'A &amp; B &lt; C'],
+    ],
+    Down: [
+      [1, '<b>bold</b> and <i>italic</i>'],
+      [2, '<i>already</i> and <s>gone</s>'],
+    ],
+  });
+});
+
 test('test ipuz contest answers wait for the reveal', () => {
   expect(ipuzContest(undefined, 1000, 2000)).toBeUndefined();
   expect(ipuzContest([], 1000, 2000)).toBeUndefined();
