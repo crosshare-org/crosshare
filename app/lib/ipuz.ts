@@ -407,12 +407,12 @@ function parseClueNumber(clue: IpuzClue, fallback: number): number {
 
 function parseClueText(clue: IpuzClue): string {
   if (typeof clue === 'string') {
-    return clue;
+    return ipuzHtmlToMarkdown(clue);
   }
   if (Array.isArray(clue)) {
-    return clue[1];
+    return ipuzHtmlToMarkdown(clue[1]);
   }
-  return clue.clue ?? clue.text ?? '';
+  return ipuzHtmlToMarkdown(clue.clue ?? clue.text ?? '');
 }
 
 function parseClues(rawClues: unknown): ClueT[] {
@@ -612,6 +612,90 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
 const IPUZ_HTML_TAG =
   /^<(?:\/?(?:b|i|s|u|em|strong|big|small|sup|sub)|br\s*\/?)>$/i;
 const clueMarkdownParser = unified().use(remarkParse).use([remarkGfm]);
+
+function decodeIpuzEntity(entity: string): string {
+  const parsed = clueMarkdownParser.parse(entity);
+  const paragraph = parsed.children[0];
+  const child = paragraph?.type === 'paragraph' ? paragraph.children[0] : null;
+  if (
+    paragraph?.type === 'paragraph' &&
+    paragraph.children.length === 1 &&
+    child?.type === 'text'
+  ) {
+    return child.value;
+  }
+  return entity;
+}
+
+function decodeIpuzEntities(text: string): string {
+  return text.replace(
+    /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi,
+    decodeIpuzEntity
+  );
+}
+
+function ipuzTagMarkdown(name: string): { open: string; close: string } | null {
+  switch (name) {
+    case 'i':
+    case 'em':
+      return { open: '*', close: '*' };
+    case 'b':
+    case 'strong':
+      return { open: '**', close: '**' };
+    case 's':
+      return { open: '~~', close: '~~' };
+    case 'u':
+    case 'big':
+    case 'small':
+    case 'sup':
+    case 'sub':
+      return { open: `<${name}>`, close: `</${name}>` };
+    default:
+      return null;
+  }
+}
+
+function ipuzHtmlToMarkdown(html: string): string {
+  const tag = /<(\/?)\s*([a-z][a-z0-9]*)\b[^<>]*?(\/?)>/gi;
+  const open: { name: string; close: string }[] = [];
+  let markdown = '';
+  let last = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tag.exec(html)) !== null) {
+    markdown += decodeIpuzEntities(html.slice(last, match.index));
+    last = tag.lastIndex;
+
+    const closing = match[1] === '/';
+    const name = match[2]?.toLowerCase() ?? '';
+    if (name === 'br') {
+      markdown += '\\\n';
+      continue;
+    }
+
+    const replacement = ipuzTagMarkdown(name);
+    if (!replacement) {
+      continue;
+    }
+    if (closing) {
+      const at = open.map((tag) => tag.name).lastIndexOf(name);
+      while (at !== -1 && open.length > at) {
+        markdown += open.pop()?.close ?? '';
+      }
+    } else {
+      markdown += replacement.open;
+      if (match[3] !== '/') {
+        open.push({ name, close: replacement.close });
+      }
+    }
+  }
+
+  markdown += decodeIpuzEntities(html.slice(last));
+  while (open.length) {
+    markdown += open.pop()?.close ?? '';
+  }
+  return markdown;
+}
 
 function escapeIpuzHtml(text: string): string {
   return text
