@@ -271,18 +271,72 @@ test('test ipuz export converts clue markup to HTML', () => {
         })
       )
     )
-  ) as { clues: Record<string, [number, string][]> };
+  ) as { clues: Record<string, { number: number; clue: string }[]> };
   expect(ipuz.clues).toEqual({
     Across: [
-      [1, '<i>italic</i> and <b>bold</b>'],
-      [3, 'A &amp; B &lt; C'],
+      { number: 1, clue: '<i>italic</i> and <b>bold</b>' },
+      { number: 3, clue: 'A &amp; B &lt; C' },
     ],
     Down: [
-      [1, '<b>bold</b> and <i>italic</i>'],
-      [2, '<i>already</i> and <s>gone</s>'],
+      { number: 1, clue: '<b>bold</b> and <i>italic</i>' },
+      { number: 2, clue: '<i>already</i> and <s>gone</s>' },
     ],
   });
 });
+
+function importClue(html: string): PuzzleInProgressStrictT {
+  const pip = importFile(
+    new TextEncoder().encode(
+      JSON.stringify(
+        tinyIpuz({
+          clues: {
+            Across: [
+              [1, html],
+              [3, 'cd'],
+            ],
+            Down: [
+              [1, 'ac'],
+              [2, 'bd'],
+            ],
+          },
+        })
+      )
+    )
+  );
+  if (!pip) {
+    throw new Error('failed to import');
+  }
+  return pip;
+}
+
+const CLUE_MARKUP: [html: string, markdown: string][] = [
+  ['<i>italic</i>', '*italic*'],
+  ['<em>emphasis</em>', '*emphasis*'],
+  ['<b>bold</b>', '**bold**'],
+  ['<strong>strong</strong>', '**strong**'],
+  ['<s>strike</s>', '~~strike~~'],
+  ['<u>underline</u>', '<u>underline</u>'],
+  ['<big>big</big>', '<big>big</big>'],
+  ['<small>small</small>', '<small>small</small>'],
+  ['<sup>2</sup>', '<sup>2</sup>'],
+  ['<sub>2</sub>', '<sub>2</sub>'],
+  ['one<br>two', 'one\\\ntwo'],
+  ['a &amp; b', 'a & b'],
+  ['caf&eacute;', 'café'],
+  ['&#65;&#x42;', 'AB'],
+  ['<i>a <b>b</b></i>', '*a **b***'],
+  ['<i>unclosed', '*unclosed*'],
+  ['&lt;b&gt;not bold&lt;/b&gt;', '\\<b>not bold\\</b>'],
+];
+
+test.each(CLUE_MARKUP)(
+  'test ipuz clue markup roundtrip %s',
+  (html, markdown) => {
+    const pip = importClue(html);
+    expect(pip.clues.AB).toEqual([markdown]);
+    expect(importFile(exportIpuz(toDBPuzzle(pip)))).toEqual(pip);
+  }
+);
 
 test('test ipuz contest answers wait for the reveal', () => {
   expect(ipuzContest(undefined, 1000, 2000)).toBeUndefined();

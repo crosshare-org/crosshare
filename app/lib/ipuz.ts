@@ -1,7 +1,12 @@
 import { parseToRgba } from 'color2k';
 import { Nodes } from 'mdast';
+import rehypeParse from 'rehype-parse';
+import rehypeRemark, {
+  type Options as RehypeRemarkOptions,
+} from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
+import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 import {
   ALLOWABLE_GRID_CHARS,
@@ -613,88 +618,34 @@ const IPUZ_HTML_TAG =
   /^<(?:\/?(?:b|i|s|u|em|strong|big|small|sup|sub)|br\s*\/?)>$/i;
 const clueMarkdownParser = unified().use(remarkParse).use([remarkGfm]);
 
-function decodeIpuzEntity(entity: string): string {
-  const parsed = clueMarkdownParser.parse(entity);
-  const paragraph = parsed.children[0];
-  const child = paragraph?.type === 'paragraph' ? paragraph.children[0] : null;
-  if (
-    paragraph?.type === 'paragraph' &&
-    paragraph.children.length === 1 &&
-    child?.type === 'text'
-  ) {
-    return child.value;
-  }
-  return entity;
+type RehypeRemarkHandler = NonNullable<RehypeRemarkOptions['handlers']>[string];
+
+function keepIpuzHtml(name: string): RehypeRemarkHandler {
+  return (state, node) => {
+    return [
+      { type: 'html', value: `<${name}>` },
+      ...state.all(node),
+      { type: 'html', value: `</${name}>` },
+    ];
+  };
 }
 
-function decodeIpuzEntities(text: string): string {
-  return text.replace(
-    /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi,
-    decodeIpuzEntity
-  );
-}
-
-function ipuzTagMarkdown(name: string): { open: string; close: string } | null {
-  switch (name) {
-    case 'i':
-    case 'em':
-      return { open: '*', close: '*' };
-    case 'b':
-    case 'strong':
-      return { open: '**', close: '**' };
-    case 's':
-      return { open: '~~', close: '~~' };
-    case 'u':
-    case 'big':
-    case 'small':
-    case 'sup':
-    case 'sub':
-      return { open: `<${name}>`, close: `</${name}>` };
-    default:
-      return null;
-  }
-}
+const clueHtmlImporter = unified();
+clueHtmlImporter.use(rehypeParse, { fragment: true });
+clueHtmlImporter.use(rehypeRemark, {
+  handlers: {
+    u: keepIpuzHtml('u'),
+    big: keepIpuzHtml('big'),
+    small: keepIpuzHtml('small'),
+    sup: keepIpuzHtml('sup'),
+    sub: keepIpuzHtml('sub'),
+  },
+});
+clueHtmlImporter.use(remarkGfm);
+clueHtmlImporter.use(remarkStringify);
 
 function ipuzHtmlToMarkdown(html: string): string {
-  const tag = /<(\/?)\s*([a-z][a-z0-9]*)\b[^<>]*?(\/?)>/gi;
-  const open: { name: string; close: string }[] = [];
-  let markdown = '';
-  let last = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = tag.exec(html)) !== null) {
-    markdown += decodeIpuzEntities(html.slice(last, match.index));
-    last = tag.lastIndex;
-
-    const closing = match[1] === '/';
-    const name = match[2]?.toLowerCase() ?? '';
-    if (name === 'br') {
-      markdown += '\\\n';
-      continue;
-    }
-
-    const replacement = ipuzTagMarkdown(name);
-    if (!replacement) {
-      continue;
-    }
-    if (closing) {
-      const at = open.map((tag) => tag.name).lastIndexOf(name);
-      while (at !== -1 && open.length > at) {
-        markdown += open.pop()?.close ?? '';
-      }
-    } else {
-      markdown += replacement.open;
-      if (match[3] !== '/') {
-        open.push({ name, close: replacement.close });
-      }
-    }
-  }
-
-  markdown += decodeIpuzEntities(html.slice(last));
-  while (open.length) {
-    markdown += open.pop()?.close ?? '';
-  }
-  return markdown;
+  return String(clueHtmlImporter.processSync(`<p>${html}</p>`)).trimEnd();
 }
 
 function escapeIpuzHtml(text: string): string {
