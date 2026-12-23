@@ -77,7 +77,7 @@ export const entryReferencer: Plugin<[EntryReferencerOptions]> = (options) => {
             className: ['clueref'],
           },
           children: [{ type: 'text', value: text }],
-        } as Element);
+        } as unknown as Element);
         offset = ref.end;
       }
       if (offset < value.length) {
