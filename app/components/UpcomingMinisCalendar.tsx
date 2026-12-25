@@ -93,9 +93,8 @@ export const UpcomingMinisCalendar = (props: UpcomingMinisCalendarProps) => {
   const firstDayToDisplay = new Date(year, month, -firstMonthDayNumber);
 
   function changeMonth(incr: number) {
-    const changed = new Date(monthToShow);
-    changed.setUTCMonth(changed.getUTCMonth() + incr);
-    setMonthToShow(changed);
+    // From the 1st: the 31st of a shorter month would land in the one after it
+    setMonthToShow(new Date(Date.UTC(year, month + incr, 1)));
   }
 
   return (
