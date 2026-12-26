@@ -8,7 +8,11 @@ import { BLOCK, CheatUnit, Direction, KeyK, puzzleFromDB } from '../lib/types';
 import { allSolutions } from '../lib/utils';
 import { addClues, fromCells } from '../lib/viewableGrid';
 import { KeypressAction } from '../reducers/commonActions';
-import { PuzzleState, puzzleReducer } from '../reducers/puzzleReducer';
+import {
+  CheatAction,
+  PuzzleState,
+  puzzleReducer,
+} from '../reducers/puzzleReducer';
 import {
   CheatablePuzzleState,
   cheat,
@@ -317,4 +321,74 @@ test('revealing a draft cell confirms it', () => {
   state = cheat(state, CheatUnit.Square, true);
   expect(state.draftCells.has(0)).toBe(false);
   expect(state.verifiedCells.has(0)).toBe(true);
+});
+
+function getStateWithAlternate(): PuzzleState {
+  const state = getPuzzleState();
+  const alternateSolutions: PuzzleState['alternateSolutions'] = [
+    [
+      [0, 'X'],
+      [1, 'Y'],
+      [2, 'Z'],
+    ],
+  ];
+  return {
+    ...state,
+    alternateSolutions,
+    solutions: allSolutions(state.answers, alternateSolutions)[0],
+  };
+}
+
+function enterAt(state: PuzzleState, col: number, c: string): PuzzleState {
+  return puzzleReducer(
+    { ...state, active: { col, row: 0, dir: Direction.Across } },
+    press({ k: KeyK.AllowedCharacter, c })
+  );
+}
+
+function cheatAt(
+  state: PuzzleState,
+  col: number,
+  unit = CheatUnit.Square,
+  isReveal = false
+): PuzzleState {
+  const action: CheatAction = { type: 'CHEAT', unit, isReveal };
+  return puzzleReducer(
+    { ...state, active: { col, row: 0, dir: Direction.Across } },
+    action
+  );
+}
+
+test('checking squares one by one never verifies a mix of solutions', () => {
+  let state = getStateWithAlternate();
+  state = cheatAt(enterAt(state, 0, 'X'), 0);
+  expect(state.verifiedCells).toEqual(new Set([0]));
+
+  // Right in the main solution, but not together with the verified X
+  state = cheatAt(enterAt(state, 1, 'A'), 1);
+  state = cheatAt(enterAt(state, 2, 'S'), 2);
+  expect(state.verifiedCells).toEqual(new Set([0]));
+  expect(state.wrongCells).toEqual(new Set([1, 2]));
+
+  state = cheatAt(enterAt(state, 1, 'Y'), 1);
+  state = cheatAt(enterAt(state, 2, 'Z'), 2);
+  expect(state.verifiedCells).toEqual(new Set([0, 1, 2]));
+  expect(state.wrongCells).toEqual(new Set());
+});
+
+test('revealing a square fits the squares that are already verified', () => {
+  let state = getStateWithAlternate();
+  state = cheatAt(enterAt(state, 0, 'X'), 0);
+  state = enterAt(state, 2, 'S');
+  state = cheatAt(state, 1, CheatUnit.Square, true);
+  expect(state.grid.cells.slice(0, 3)).toEqual(['X', 'Y', 'S']);
+});
+
+test('checking frees squares that were verified against different solutions', () => {
+  let state = getStateWithAlternate();
+  state = enterAt(enterAt(enterAt(state, 0, 'X'), 1, 'A'), 2, 'S');
+  state = { ...state, verifiedCells: new Set([0, 1, 2]) };
+  state = cheatAt(state, 0, CheatUnit.Entry);
+  expect(state.verifiedCells).toEqual(new Set([1, 2]));
+  expect(state.wrongCells).toEqual(new Set([0]));
 });
