@@ -523,7 +523,7 @@ export const getPuzzlePageProps: GetServerSideProps<PuzzlePageProps> = async ({
       ? markdownToHast({ text: fromDB.blogPost })
       : null,
     constructorNotes: fromDB.constructorNotes
-      ? markdownToHast({ text: fromDB.constructorNotes, inline: true })
+      ? markdownToHast({ text: fromDB.constructorNotes })
       : null,
     constructorPage: await userIdToFullPage(dbpuz.a),
     constructorIsPatron: await isUserPatron(dbpuz.a),
