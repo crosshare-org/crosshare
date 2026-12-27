@@ -347,10 +347,6 @@ export default async function pdf(req: NextApiRequest, res: NextApiResponse) {
     return;
   }
   const isSlate = slate != undefined && slate.length != 0;
-  if (isSlate && puzzle.pdf_override) {
-    res.redirect(301, puzzle.pdf_override);
-    return;
-  }
   const fromDB = puzzleFromDB(puzzle, puzzleId);
   if (puzzle.pk) {
     res

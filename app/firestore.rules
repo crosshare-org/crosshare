@@ -121,6 +121,7 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(["f"]) || request.resource.data.f == resource.data.f)
         && (!request.resource.data.keys().hasAny(["hs"]) || request.resource.data.hs == resource.data.hs)
         && (!request.resource.data.keys().hasAny(["s"]) || request.resource.data.s == resource.data.s)
+        && (!request.resource.data.keys().hasAny(["pdf_override"]))
         && request.resource.data.g == resource.data.g;
 
       allow create: if isNonAnonymous() && authorSetCorrectly()
@@ -131,6 +132,7 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(["dmd"]))
         && (!request.resource.data.keys().hasAny(["tg_a"]))
         && (!request.resource.data.keys().hasAny(["tg_u"]) || request.resource.data.tg_u.size() < 6)
+        && (!request.resource.data.keys().hasAny(["pdf_override"]))
         && request.resource.data.c == null
         && request.time >= request.resource.data.p;
     }
