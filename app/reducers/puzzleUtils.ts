@@ -72,7 +72,15 @@ function cheatCells<T extends CheatablePuzzleState>(
   const wrongCells = new Set(state.wrongCells);
   const draftCells = new Set(state.draftCells);
   let grid = state.grid;
-  const answers = closestAlt(state.grid.cells, state.solutions);
+  // Verified cells can't be edited, so only solutions that contain them can
+  // still be reached.
+  const [head, ...rest] = state.solutions.filter((solution) =>
+    [...verifiedCells].every((ci) => solution[ci] === state.grid.cells[ci])
+  );
+  const answers = closestAlt(
+    state.grid.cells,
+    head ? [head, ...rest] : state.solutions
+  );
 
   for (const cell of cellsToCheck) {
     const ci = cellIndex(state.grid, cell);
