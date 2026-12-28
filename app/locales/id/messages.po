@@ -64,7 +64,7 @@ msgstr "Akun"
 msgid "Account / Settings"
 msgstr "Akun / Pengaturan"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Across"
 msgstr "Mendatar"
 
@@ -228,7 +228,7 @@ msgstr "Delete"
 msgid "Display name updated"
 msgstr "Nama tampilan sudah diperbarui"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Down"
 msgstr "Menurun"
 
@@ -239,6 +239,14 @@ msgstr "Unduh berkas .ipuz"
 #: components/Puzzle.tsx
 msgid "Download .puz File"
 msgstr "Unduh berkas .puz"
+
+#: components/Puzzle.tsx
+msgid "Draft Entry"
+msgstr "Entri draf"
+
+#: components/Puzzle.tsx
+msgid "Drafting"
+msgstr "Draf"
 
 #: components/Puzzle.tsx
 msgid "Edit"
@@ -255,18 +263,6 @@ msgstr "aktifkan soal mendatar"
 #: components/Puzzle.tsx
 msgid "Enter Rebus"
 msgstr "Masukkan Ribas"
-
-#: components/Puzzle.tsx
-msgid "Draft Entry"
-msgstr "Entri draf"
-
-#: components/Puzzle.tsx
-msgid "Stop Draft Entry"
-msgstr "Hentikan entri draf"
-
-#: components/Puzzle.tsx
-msgid "Drafting"
-msgstr "Draf"
 
 #: components/Comments.tsx
 msgid "Enter your reply"
@@ -528,6 +524,10 @@ msgstr "Selesai dalam"
 #: components/Puzzle.tsx
 msgid "Stats"
 msgstr "Statistik"
+
+#: components/Puzzle.tsx
+msgid "Stop Draft Entry"
+msgstr "Hentikan entri draf"
 
 #: pages/tags/[...path].tsx
 msgid "Tagged Puzzles"

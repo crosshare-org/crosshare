@@ -34,6 +34,7 @@ import { TagList } from '../../components/TagList.js';
 import { DefaultTopBar } from '../../components/TopBar.js';
 import { DBPuzzleT, DBPuzzleV } from '../../lib/dbtypes.js';
 import { getDocRef } from '../../lib/firebaseWrapper.js';
+import { cellIndex, uncluedCells } from '../../lib/gridBase.js';
 import { markdownToHast } from '../../lib/markdown/markdown.js';
 import { PathReporter } from '../../lib/pathReporter.js';
 import { COVER_PIC } from '../../lib/style.js';
@@ -42,6 +43,7 @@ import {
   Direction,
   ONE_WEEK,
   PuzzleResult,
+  directionString,
   puzzleFromDB,
   removeClueSpecials,
 } from '../../lib/types.js';
@@ -51,8 +53,15 @@ import {
   isMetaSolution,
   logAsyncErrors,
 } from '../../lib/utils.js';
-import { CluedEntry, addClues, fromCells } from '../../lib/viewableGrid.js';
-import styles from './editPuzzle.module.css';
+import {
+  ViewableEntry,
+  ViewableGrid,
+  addClues,
+  fromCells,
+  relabelGridForSkips,
+  uncluedSkipKeys,
+} from '../../lib/viewableGrid.js';
+import styles from './editPuzzle.module.scss';
 
 export const getServerSideProps = withTranslation(() => {
   return Promise.resolve({ props: {} });
@@ -139,18 +148,106 @@ export const PuzzleLoader = ({
   return <PuzzleEditor key={puzzleId} puzzle={nicePuzzle} dbPuzzle={puzzle} />;
 };
 
+const clueFieldForDirection = (
+  dir: Direction
+): { texts: keyof DBPuzzleT; nums: keyof DBPuzzleT } => {
+  switch (dir) {
+    case Direction.Across:
+      return { texts: 'ac', nums: 'an' };
+    case Direction.Down:
+      return { texts: 'dc', nums: 'dn' };
+    case Direction.Diagonal:
+      return { texts: 'dac', nums: 'dan' };
+    case Direction.DiagonalDownLeft:
+      return { texts: 'dlc', nums: 'dln' };
+  }
+};
+
+function clueForEntry(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry
+): string | undefined {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = (dbPuzzle[texts] as string[] | undefined) ?? [];
+  const numArr = (dbPuzzle[nums] as number[] | undefined) ?? [];
+  const idx = numArr.indexOf(entry.gridNumber);
+  return idx >= 0 ? textArr[idx] : undefined;
+}
+
+async function writeClueArrays(
+  puzzleId: string,
+  direction: Direction,
+  next: { texts: string[]; nums: number[] }
+) {
+  const { texts, nums } = clueFieldForDirection(direction);
+  if (next.texts.length === 0) {
+    // Drop empty diagonal arrays entirely; keep Across/Down as empty arrays.
+    if (
+      direction === Direction.Diagonal ||
+      direction === Direction.DiagonalDownLeft
+    ) {
+      await updateDoc(getDocRef('c', puzzleId), {
+        [texts]: deleteField(),
+        [nums]: deleteField(),
+      });
+      return;
+    }
+  }
+  await updateDoc(getDocRef('c', puzzleId), {
+    [texts]: next.texts,
+    [nums]: next.nums,
+  });
+}
+
+function upsertClue(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry,
+  clue: string
+): { texts: string[]; nums: number[] } {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
+  const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
+  const idx = numArr.indexOf(entry.gridNumber);
+  if (idx >= 0) {
+    textArr[idx] = clue;
+  } else {
+    let insertAt = numArr.findIndex((n) => n > entry.gridNumber);
+    if (insertAt < 0) {
+      insertAt = numArr.length;
+    }
+    numArr.splice(insertAt, 0, entry.gridNumber);
+    textArr.splice(insertAt, 0, clue);
+  }
+  return { texts: textArr, nums: numArr };
+}
+
+function removeClue(
+  dbPuzzle: DBPuzzleT,
+  entry: ViewableEntry
+): { texts: string[]; nums: number[] } {
+  const { texts, nums } = clueFieldForDirection(entry.direction);
+  const textArr = [...((dbPuzzle[texts] as string[] | undefined) ?? [])];
+  const numArr = [...((dbPuzzle[nums] as number[] | undefined) ?? [])];
+  const idx = numArr.indexOf(entry.gridNumber);
+  if (idx >= 0) {
+    textArr.splice(idx, 1);
+    numArr.splice(idx, 1);
+  }
+  return { texts: textArr, nums: numArr };
+}
+
 const ClueRow = (props: {
   puzzleId: string;
-  ac: string[];
-  an: number[];
-  dc: string[];
-  dn: number[];
-  entry: CluedEntry;
+  dbPuzzle: DBPuzzleT;
+  entry: ViewableEntry;
+  grid: ViewableGrid<ViewableEntry>;
 }) => {
+  const { showSnackbar } = useSnackbar();
+  const existing = clueForEntry(props.dbPuzzle, props.entry);
+  const isSkipped = existing === undefined;
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const [value, setValue] = useState(props.entry.clue);
+  const [draft, setDraft] = useState(existing ?? '');
   const word = props.entry.completedWord;
   if (word === null) {
     throw new Error("shouldn't ever get here");
@@ -158,42 +255,58 @@ const ClueRow = (props: {
 
   async function handleSubmit(e: React.SyntheticEvent) {
     e.preventDefault();
-    const toSubmit = value.trim();
+    const toSubmit = draft.trim();
     if (toSubmit.length === 0) {
       return;
     }
     setSubmitting(true);
-    let update: Record<string, string[]>;
-    if (props.entry.direction === Direction.Across) {
-      update = {
-        ac: props.ac.map((v, i) => {
-          if (props.an[i] === props.entry.labelNumber) {
-            return toSubmit;
-          }
-          return v;
-        }),
-      };
-    } else {
-      update = {
-        dc: props.dc.map((v, i) => {
-          if (props.dn[i] === props.entry.labelNumber) {
-            return toSubmit;
-          }
-          return v;
-        }),
-      };
-    }
-    await updateDoc(getDocRef('c', props.puzzleId), update).then(() => {
-      setSubmitting(false);
-      setEditing(false);
-    });
+    const next = upsertClue(props.dbPuzzle, props.entry, toSubmit);
+    await writeClueArrays(props.puzzleId, props.entry.direction, next);
+    setSubmitting(false);
+    setEditing(false);
   }
 
+  /** Solvers can't enter letters that no clue covers, so every one needs one. */
+  function wouldLeaveUncluedLetters() {
+    const unclued = new Set(
+      uncluedCells(props.grid, (i) => {
+        const e = props.grid.entries[i];
+        return (
+          e !== undefined &&
+          e.index !== props.entry.index &&
+          clueForEntry(props.dbPuzzle, e) !== undefined
+        );
+      })
+    );
+    return props.entry.cells.some((c) => unclued.has(cellIndex(props.grid, c)));
+  }
+
+  async function handleSkipToggle(checked: boolean) {
+    if (checked && !isSkipped && wouldLeaveUncluedLetters()) {
+      showSnackbar(
+        `Can't leave ${word} blank: some of its letters aren't in any other clued entry`
+      );
+      return;
+    }
+    setSubmitting(true);
+    if (checked) {
+      const next = removeClue(props.dbPuzzle, props.entry);
+      await writeClueArrays(props.puzzleId, props.entry.direction, next);
+      setEditing(false);
+      setDraft('');
+    } else {
+      setDraft(existing ?? '');
+      setEditing(true);
+    }
+    setSubmitting(false);
+  }
+
+  const skipId = `${props.entry.direction}-${props.entry.gridNumber}-skip`;
   return (
     <tr>
       <td className={styles.label}>
-        {props.entry.labelNumber}
-        {props.entry.direction === Direction.Down ? 'D' : 'A'}
+        {props.entry.labelNumber || ''}
+        {directionString(props.entry.direction)}
       </td>
       <td className={styles.label}>
         <label className="marginBottom0" htmlFor={word + '-input'}>
@@ -201,7 +314,9 @@ const ClueRow = (props: {
         </label>
       </td>
       <td className="paddingBottom1em">
-        {editing ? (
+        {isSkipped && !editing ? (
+          <em>Intentionally blank — no clue published</em>
+        ) : editing ? (
           <form
             className={styles.editForm}
             onSubmit={logAsyncErrors(handleSubmit)}
@@ -211,40 +326,40 @@ const ClueRow = (props: {
               type="text"
               className={styles.clueInput}
               placeholder="Enter a clue"
-              value={value}
-              updateValue={setValue}
+              value={draft}
+              updateValue={setDraft}
               maxLength={MAX_STRING_LENGTH}
               spellCheck="true"
             />
             <LengthView
               maxLength={MAX_STRING_LENGTH}
-              value={value}
+              value={draft}
               hideUntilWithin={30}
             />
             <Button
               type="submit"
               text="Save"
-              disabled={submitting || !value.trim()}
+              disabled={submitting || !draft.trim()}
             />
             <Button
               boring={true}
               className="marginLeft0-5em"
               onClick={() => {
                 setEditing(false);
-                setValue(props.entry.clue);
+                setDraft(existing ?? '');
               }}
               text="Cancel"
             />
           </form>
         ) : (
           <>
-            {props.entry.clue.startsWith('!#') ? (
-              <span>{removeClueSpecials(props.entry.clue)}</span>
+            {(existing ?? '').startsWith('!#') ? (
+              <span>{removeClueSpecials(existing ?? '')}</span>
             ) : (
               <Markdown
                 className={styles.preview}
-                hast={props.entry.clueHast}
-                noRefs={props.entry.clue.startsWith('!@')}
+                hast={markdownToHast({ text: existing ?? '', inline: true })}
+                noRefs={(existing ?? '').startsWith('!@')}
                 inline={true}
               />
             )}
@@ -253,11 +368,38 @@ const ClueRow = (props: {
               text="edit"
               title={`Edit ${word}`}
               onClick={() => {
+                setDraft(existing ?? '');
                 setEditing(true);
               }}
             />
           </>
         )}
+        <label className={styles.skipMobile} htmlFor={skipId + '-mobile'}>
+          <input
+            id={skipId + '-mobile'}
+            type="checkbox"
+            checked={isSkipped && !editing}
+            disabled={submitting}
+            onChange={logAsyncErrors(async (e) => {
+              await handleSkipToggle(e.target.checked);
+            })}
+          />{' '}
+          Intentionally Blank
+        </label>
+      </td>
+      <td className={styles.skipCell}>
+        <label className={styles.skipLabel} htmlFor={skipId}>
+          <input
+            id={skipId}
+            type="checkbox"
+            checked={isSkipped && !editing}
+            disabled={submitting}
+            onChange={logAsyncErrors(async (e) => {
+              await handleSkipToggle(e.target.checked);
+            })}
+          />{' '}
+          Intentionally Blank
+        </label>
       </td>
     </tr>
   );
@@ -270,40 +412,45 @@ const PuzzleEditor = ({
   puzzle: PuzzleResult;
   dbPuzzle: DBPuzzleT;
 }) => {
-  const grid = useMemo(() => {
-    return addClues(
-      fromCells({
-        mapper: (e) => e,
-        width: puzzle.size.cols,
-        height: puzzle.size.rows,
-        cells: puzzle.grid,
-        allowBlockEditing: false,
-        cellStyles: new Map<string, Set<number>>(
-          Object.entries(puzzle.cellStyles).map(([k, v]) => [k, new Set(v)])
-        ),
-        vBars: new Set(puzzle.vBars),
-        hBars: new Set(puzzle.hBars),
-        hidden: new Set(puzzle.hidden),
-      }),
-      puzzle.clues,
-      (c: string) => markdownToHast({ text: c, inline: true })
+  const allEntriesGrid = useMemo(() => {
+    const grid = fromCells({
+      mapper: (e) => e,
+      width: puzzle.size.cols,
+      height: puzzle.size.rows,
+      cells: puzzle.grid,
+      allowBlockEditing: false,
+      cellStyles: new Map<string, Set<number>>(
+        Object.entries(puzzle.cellStyles).map(([k, v]) => [k, new Set(v)])
+      ),
+      vBars: new Set(puzzle.vBars),
+      hBars: new Set(puzzle.hBars),
+      hidden: new Set(puzzle.hidden),
+      diagonals: puzzle.diagonals,
+    });
+    return relabelGridForSkips(
+      grid,
+      new Set(uncluedSkipKeys(grid.entries, puzzle.clues))
     );
   }, [puzzle]);
-  const clueRows = grid.entries
+  const cluedGrid = useMemo(() => {
+    return addClues(allEntriesGrid, puzzle.clues, (c: string) =>
+      markdownToHast({ text: c, inline: true })
+    );
+  }, [allEntriesGrid, puzzle.clues]);
+  const clueRows = allEntriesGrid.entries
+    .filter((e) => e.completedWord)
     .sort((e1, e2) =>
       e1.direction === e2.direction
-        ? e1.labelNumber - e2.labelNumber
+        ? e1.gridNumber - e2.gridNumber
         : e1.direction - e2.direction
     )
     .map((e) => (
       <ClueRow
         puzzleId={puzzle.id}
-        key={e.completedWord ?? ''}
+        key={`${e.direction}-${e.gridNumber}-${e.completedWord}`}
         entry={e}
-        ac={dbPuzzle.ac}
-        an={dbPuzzle.an}
-        dc={dbPuzzle.dc}
-        dn={dbPuzzle.dn}
+        grid={allEntriesGrid}
+        dbPuzzle={dbPuzzle}
       />
     ));
   const [settingCoverPic, setSettingCoverPic] = useState(false);
@@ -361,7 +508,7 @@ const PuzzleEditor = ({
 
   return (
     <>
-      <GridContext.Provider value={grid}>
+      <GridContext.Provider value={cluedGrid}>
         <Head>
           <title>{`Editing | ${puzzle.title} | Crosshare`}</title>
         </Head>

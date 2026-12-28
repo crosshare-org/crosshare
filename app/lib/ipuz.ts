@@ -3,10 +3,20 @@ import {
   ALLOWABLE_GRID_CHARS,
   BLOCK,
   ClueT,
+  Direction,
   EMPTY,
   PuzzleInProgressStrictT,
+  entrySkipKey,
+  ipuzDirectionKey,
+  isDiagonalDirection,
 } from './types.js';
-import { fromCells, getClueMap } from './viewableGrid.js';
+import {
+  ViewableEntry,
+  fromCells,
+  getClueMap,
+  relabelGridForSkips,
+  uncluedSkipKeys,
+} from './viewableGrid.js';
 
 export interface IpuzExportable {
   w: number;
@@ -24,6 +34,11 @@ export interface IpuzExportable {
   hdn?: number[];
   vb?: number[];
   hb?: number[];
+  dg?: boolean;
+  dac?: string[];
+  dan?: number[];
+  dlc?: string[];
+  dln?: number[];
   alts?: Record<string, string>[];
 }
 
@@ -373,13 +388,20 @@ function requireGrid(
   });
 }
 
-function clueDirection(key: string): 0 | 1 | null {
-  const normalized = key.toLowerCase();
-  if (normalized === 'across' || normalized === 'a' || normalized === '0') {
-    return 0;
+function clueDirection(key: string): Direction | null {
+  // ipuz allows "Direction:Label" display overrides
+  const base = key.split(':')[0]?.trim().toLowerCase() ?? '';
+  if (base === 'across' || base === 'a' || base === '0') {
+    return Direction.Across;
   }
-  if (normalized === 'down' || normalized === 'd' || normalized === '1') {
-    return 1;
+  if (base === 'down' || base === 'd' || base === '1') {
+    return Direction.Down;
+  }
+  if (base === 'diagonal') {
+    return Direction.Diagonal;
+  }
+  if (base === 'diagonal down left') {
+    return Direction.DiagonalDownLeft;
   }
   return null;
 }
@@ -560,6 +582,11 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     }
   }
 
+  const fileClues = parseClues(parsed.clues);
+  const diagonals = fileClues.some(
+    (c) => c.dir === Direction.Diagonal || c.dir === Direction.DiagonalDownLeft
+  );
+
   const viewableGrid = fromCells({
     cells: grid,
     width,
@@ -570,7 +597,19 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     vBars: new Set(vBars),
     hBars: new Set(hBars),
     mapper: (e) => e,
+    diagonals,
   });
+  const parsedClues = toGridNumbers(
+    fileClues,
+    viewableGrid.entries,
+    puzzleGrid
+  );
+
+  // Diagonals are opt-in, so any without a clue in the file are left blank.
+  const skippedEntries = uncluedSkipKeys(
+    viewableGrid.entries.filter((e) => isDiagonalDirection(e.direction)),
+    parsedClues
+  );
 
   // a meta's final answers: ipuz's "answers", or its single "answer"
   const contestAnswers = (
@@ -595,7 +634,9 @@ export function importIpuzText(text: string): PuzzleInProgressStrictT {
     grid,
     title: optionalString(parsed.title),
     notes,
-    clues: getClueMap(viewableGrid, parseClues(parsed.clues)),
+    clues: getClueMap(viewableGrid, parsedClues),
+    ...(diagonals && { diagonals: true }),
+    ...(skippedEntries.length && { skippedEntries }),
     ...(Object.keys(styled).length && { cellStyles: styled }),
     ...(hidden.length && { hidden }),
     ...(vBars.length && { vBars: [...new Set(vBars)] }),
@@ -615,46 +656,67 @@ function clueEntries(
   }));
 }
 
-function startNumberMap(puzzle: IpuzExportable): Map<number, number> {
-  const starts = new Map<number, number>();
-  const width = puzzle.w;
-  const grid = puzzle.g;
-  const vBars = new Set(puzzle.vb ?? []);
-  const hBars = new Set(puzzle.hb ?? []);
+/** The exported puzzle's grid, numbered the same way solvers see it. */
+function numberedGrid(puzzle: IpuzExportable) {
+  const grid = fromCells({
+    cells: puzzle.g,
+    width: puzzle.w,
+    height: puzzle.h,
+    allowBlockEditing: false,
+    cellStyles: new Map<string, Set<number>>(),
+    hidden: new Set(puzzle.hdn),
+    vBars: new Set(puzzle.vb),
+    hBars: new Set(puzzle.hb),
+    mapper: (e) => e,
+    diagonals: puzzle.dg,
+  });
+  const clued = {
+    [Direction.Across]: puzzle.an,
+    [Direction.Down]: puzzle.dn,
+    [Direction.Diagonal]: puzzle.dan,
+    [Direction.DiagonalDownLeft]: puzzle.dln,
+  };
+  return relabelGridForSkips(
+    grid,
+    new Set(
+      grid.entries
+        .filter((e) => !clued[e.direction]?.includes(e.gridNumber))
+        .map(entrySkipKey)
+    )
+  );
+}
 
-  const isBlock = (i: number | undefined) =>
-    i === undefined || grid[i] === BLOCK;
-
-  for (let i = 0; i < grid.length; i++) {
-    if (isBlock(i)) {
-      continue;
-    }
-    const col = i % width;
-    const row = Math.floor(i / width);
-    const startsAcross =
-      (col === 0 || isBlock(i - 1) || vBars.has(i - 1)) &&
-      col + 1 < width &&
-      !isBlock(i + 1) &&
-      !vBars.has(i);
-    const startsDown =
-      (row === 0 || isBlock(i - width) || hBars.has(i - width)) &&
-      row + 1 < puzzle.h &&
-      !isBlock(i + width) &&
-      !hBars.has(i);
-    if (startsAcross || startsDown) {
-      starts.set(i, 0);
-    }
+/**
+ * Convert clue numbers from the file into our own grid numbers.
+ *
+ * Files might only number cells that start a clued entry (ours do), so use the
+ * numbers in the file's grid to find which entry each clue is for. If those
+ * don't account for every clue then assume the numbering is the same as ours.
+ */
+function toGridNumbers(
+  clues: ClueT[],
+  entries: ViewableEntry[],
+  puzzleGrid: IpuzCell[][] | null
+): ClueT[] {
+  const entryByNumber = new Map<string, ViewableEntry>();
+  for (const entry of entries) {
+    const start = entry.cells[0];
+    const cell = start && puzzleGrid?.[start.row]?.[start.col];
+    const number =
+      cell !== null && typeof cell === 'object' && !Array.isArray(cell)
+        ? cell.cell
+        : cell;
+    entryByNumber.set(`${entry.direction}:${String(number)}`, entry);
   }
-
-  let next = 1;
-  for (let i = 0; i < grid.length; i++) {
-    if (!starts.has(i)) {
-      continue;
+  const converted: ClueT[] = [];
+  for (const clue of clues) {
+    const entry = entryByNumber.get(`${clue.dir}:${clue.num}`);
+    if (!entry) {
+      return clues;
     }
-    starts.set(i, next);
-    next += 1;
+    converted.push({ ...clue, num: entry.gridNumber });
   }
-  return starts;
+  return converted;
 }
 
 function barredStyle(
@@ -733,7 +795,11 @@ export function exportIpuz(
       }
     }
   }
-  const starts = startNumberMap(puzzle);
+  const numbered = numberedGrid(puzzle);
+  const shownNumbers = new Map(
+    numbered.entries.map((e) => [e.gridNumber, e.labelNumber])
+  );
+  const toShown = (nums: number[]) => nums.map((n) => shownNumbers.get(n) ?? n);
 
   const puzzleRows: IpuzCell[][] = [];
   const solutionRows: IpuzCell[][] = [];
@@ -769,7 +835,7 @@ export function exportIpuz(
         style.hidden = true;
       }
 
-      const number = starts.get(i) ?? 0;
+      const number = numbered.cellLabels.get(i) ?? 0;
       const hasStyle = Object.keys(style).length > 0;
       puzzleRow.push(hasStyle ? { cell: number, style } : number);
       const others = (accepted.get(i) ?? []).filter((v) => v !== letter);
@@ -790,6 +856,26 @@ export function exportIpuz(
     note = `Published by ${puzzle.n} on crosshare.org`;
   }
 
+  const clues: Record<string, { number: number; clue: string }[]> = {
+    Across: clueEntries(toShown(puzzle.an), puzzle.ac),
+    Down: clueEntries(toShown(puzzle.dn), puzzle.dc),
+  };
+  if (puzzle.dg) {
+    const diagonalGroups: [
+      Direction,
+      string[] | undefined,
+      number[] | undefined,
+    ][] = [
+      [Direction.Diagonal, puzzle.dac, puzzle.dan],
+      [Direction.DiagonalDownLeft, puzzle.dlc, puzzle.dln],
+    ];
+    for (const [dir, texts, nums] of diagonalGroups) {
+      if (texts?.length && nums?.length) {
+        clues[ipuzDirectionKey(dir)] = clueEntries(toShown(nums), texts);
+      }
+    }
+  }
+
   const ipuz = {
     version: 'http://ipuz.org/v2',
     kind: ['http://ipuz.org/crossword#1'],
@@ -800,10 +886,7 @@ export function exportIpuz(
     dimensions: { width, height },
     puzzle: puzzleRows,
     solution: solutionRows,
-    clues: {
-      Across: clueEntries(puzzle.an, puzzle.ac),
-      Down: clueEntries(puzzle.dn, puzzle.dc),
-    },
+    clues,
     ...(contest && 'answers' in contest && { answers: contest.answers }),
     // ipuz has no field for an answer still to come; this extension says the
     // puzzle is a meta and when its answers will be in the file

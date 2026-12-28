@@ -70,7 +70,7 @@ msgstr ""
 msgid "Account / Settings"
 msgstr ""
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Across"
 msgstr ""
 
@@ -249,7 +249,7 @@ msgstr "Delete"
 msgid "Display name updated"
 msgstr ""
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Down"
 msgstr ""
 
@@ -259,6 +259,14 @@ msgstr "Download .ipuz File"
 
 #: components/Puzzle.tsx
 msgid "Download .puz File"
+msgstr ""
+
+#: components/Puzzle.tsx
+msgid "Draft Entry"
+msgstr ""
+
+#: components/Puzzle.tsx
+msgid "Drafting"
 msgstr ""
 
 #: components/Puzzle.tsx
@@ -275,18 +283,6 @@ msgstr ""
 
 #: components/Puzzle.tsx
 msgid "Enter Rebus"
-msgstr ""
-
-#: components/Puzzle.tsx
-msgid "Draft Entry"
-msgstr ""
-
-#: components/Puzzle.tsx
-msgid "Stop Draft Entry"
-msgstr ""
-
-#: components/Puzzle.tsx
-msgid "Drafting"
 msgstr ""
 
 #: components/Comments.tsx
@@ -548,6 +544,10 @@ msgstr ""
 
 #: components/Puzzle.tsx
 msgid "Stats"
+msgstr ""
+
+#: components/Puzzle.tsx
+msgid "Stop Draft Entry"
 msgstr ""
 
 #: pages/tags/[...path].tsx

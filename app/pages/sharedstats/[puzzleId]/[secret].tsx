@@ -7,6 +7,7 @@ import {
 } from '../../../lib/dbtypes.js';
 import { getCollection } from '../../../lib/firebaseAdminWrapper.js';
 import { PathReporter } from '../../../lib/pathReporter.js';
+import { withTranslation } from '../../../lib/translation.js';
 import { PuzzleResult, puzzleFromDB } from '../../../lib/types.js';
 
 interface PageProps {
@@ -14,10 +15,7 @@ interface PageProps {
   stats: PuzzleStatsViewT;
 }
 
-export const getServerSideProps: GetServerSideProps<PageProps> = async ({
-  res,
-  params,
-}) => {
+const gssp: GetServerSideProps<PageProps> = async ({ res, params }) => {
   const secret = params?.secret;
   if (
     // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
@@ -92,6 +90,8 @@ export const getServerSideProps: GetServerSideProps<PageProps> = async ({
     },
   };
 };
+
+export const getServerSideProps = withTranslation(gssp);
 
 export default function SharedStatsPage(props: PageProps) {
   return <StatsPage {...props} hideShare={true} />;

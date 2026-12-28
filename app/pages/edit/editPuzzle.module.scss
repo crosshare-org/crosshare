@@ -1,0 +1,87 @@
+@use '../../lib/definitions' as *;
+
+.deleteBtn {
+  color: var(--onerror);
+  background-color: var(--error);
+}
+
+.deleteBtn:hover {
+  background-color: var(--error-hover);
+}
+
+.label {
+  width: 1px;
+  padding-right: 0.5em;
+  padding-bottom: 1em;
+
+  text-align: right;
+  vertical-align: middle;
+}
+
+.skipCell {
+  display: none;
+
+  width: 1px;
+  padding-right: 0.5em;
+  padding-bottom: 1em;
+  padding-left: 0.5em;
+
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.skipLabel {
+  cursor: pointer;
+  user-select: none;
+
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+
+  margin-bottom: 0;
+}
+
+.skipMobile {
+  cursor: pointer;
+  user-select: none;
+
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+
+  margin-top: 0.75em;
+  margin-bottom: 0;
+}
+
+.editForm {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.clueInput {
+  flex: 1 1 auto;
+  margin-right: 0.5em;
+}
+
+.preview {
+  display: inline;
+}
+
+.preview :global(.paragraph) {
+  display: inline;
+}
+
+.altCell + .altCell::before {
+  content: ', ';
+}
+
+/* stylelint-disable-next-line media-query-no-invalid */
+@media ($small-and-up) {
+  .skipCell {
+    display: table-cell;
+  }
+
+  .skipMobile {
+    display: none;
+  }
+}

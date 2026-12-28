@@ -5,6 +5,7 @@ import {
   ALLOWABLE_GRID_CHARS,
   BLOCK,
   ClueT,
+  Direction,
   EMPTY,
   PuzzleInProgressStrictT,
   removeClueSpecials,
@@ -274,6 +275,13 @@ export type ExportProps = Pick<
   | 'vb'
   /** horizontal bars */
   | 'hb'
+  /** diagonals enabled */
+  | 'dg'
+  /** diagonal clue arrays */
+  | 'dac'
+  | 'dan'
+  | 'dlc'
+  | 'dln'
   /** alternate solutions */
   | 'alts'
 >;
@@ -548,8 +556,37 @@ class PuzWriter {
   }
 }
 
+/**
+ * .puz matches clues to entries by position, so entries that were left unclued
+ * need an empty clue to keep the ones after them lined up.
+ */
+function withBlankClues(puzzle: ExportProps): ExportProps {
+  const { entries } = fromCells({
+    cells: puzzle.g,
+    width: puzzle.w,
+    height: puzzle.h,
+    allowBlockEditing: false,
+    cellStyles: new Map<string, Set<number>>(),
+    hidden: new Set(puzzle.hdn),
+    vBars: new Set(puzzle.vb),
+    hBars: new Set(puzzle.hb),
+    mapper: (e) => e,
+  });
+  const numbersFor = (dir: Direction) =>
+    entries.filter((e) => e.direction === dir).map((e) => e.gridNumber);
+  const an = numbersFor(Direction.Across);
+  const dn = numbersFor(Direction.Down);
+  return {
+    ...puzzle,
+    an,
+    ac: an.map((n) => puzzle.ac[puzzle.an.indexOf(n)] ?? ''),
+    dn,
+    dc: dn.map((n) => puzzle.dc[puzzle.dn.indexOf(n)] ?? ''),
+  };
+}
+
 export function exportFile(puzzle: ExportProps): Uint8Array {
-  return new PuzWriter().toPuz(puzzle);
+  return new PuzWriter().toPuz(withBlankClues(puzzle));
 }
 
 export function exportIpuz(

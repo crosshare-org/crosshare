@@ -66,7 +66,7 @@ msgstr "Account"
 msgid "Account / Settings"
 msgstr "Account / Impostazioni"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Across"
 msgstr "Orizzontali"
 
@@ -224,7 +224,7 @@ msgstr "Delete"
 msgid "Display name updated"
 msgstr "Nome aggiornato"
 
-#: components/Puzzle.tsx
+#: lib/directionLabel.ts
 msgid "Down"
 msgstr "Verticali"
 
@@ -235,6 +235,14 @@ msgstr "Scarica il file .ipuz"
 #: components/Puzzle.tsx
 msgid "Download .puz File"
 msgstr "Scarica il file .puz"
+
+#: components/Puzzle.tsx
+msgid "Draft Entry"
+msgstr "Inserimento bozza"
+
+#: components/Puzzle.tsx
+msgid "Drafting"
+msgstr "Bozza"
 
 #: components/Puzzle.tsx
 msgid "Edit"
@@ -251,18 +259,6 @@ msgstr "abilita le definizioni orizzontali"
 #: components/Puzzle.tsx
 msgid "Enter Rebus"
 msgstr "Inserisci Rebus"
-
-#: components/Puzzle.tsx
-msgid "Draft Entry"
-msgstr "Inserimento bozza"
-
-#: components/Puzzle.tsx
-msgid "Stop Draft Entry"
-msgstr "Interrompi inserimento bozza"
-
-#: components/Puzzle.tsx
-msgid "Drafting"
-msgstr "Bozza"
 
 #: components/Comments.tsx
 msgid "Enter your reply"
@@ -524,6 +520,10 @@ msgstr "Risolto in"
 #: components/Puzzle.tsx
 msgid "Stats"
 msgstr "Statistiche"
+
+#: components/Puzzle.tsx
+msgid "Stop Draft Entry"
+msgstr "Interrompi inserimento bozza"
 
 #: pages/tags/[...path].tsx
 msgid "Tagged Puzzles"

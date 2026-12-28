@@ -5,8 +5,10 @@ import {
   EntryBase,
   GridBase,
   cellIndex,
+  emptyCross,
   entriesFromCells,
   entryAtPosition,
+  isInBounds,
   isInDirection,
   isIndexInBounds,
   posForIndex,
@@ -15,6 +17,7 @@ import {
 import { parseClueReferences } from './parse.js';
 import { AccountPrefsFlagsT } from './prefs.js';
 import {
+  ALL_DIRECTIONS,
   BLOCK,
   ClueT,
   Direction,
@@ -23,12 +26,23 @@ import {
   PosAndDir,
   Position,
   Symmetry,
+  directionIncrement,
   directionString,
+  entrySkipKey,
   isSamePosition,
 } from './types.js';
 
 export interface ViewableEntry extends EntryBase {
+  /**
+   * The number shown to users. Only cells that start a clued entry get one, so
+   * it can change as entries are clued or left blank. 0 if there isn't one.
+   */
   labelNumber: number;
+  /**
+   * The number this entry would have if every entry was clued. It depends only
+   * on the grid, so it's what we use to match entries with stored clues.
+   */
+  gridNumber: number;
 }
 
 export interface CluedEntry extends ViewableEntry {
@@ -45,6 +59,8 @@ export interface ViewableGrid<
   cellStyles: Map<string, Set<number>>;
   hidden: Set<number>;
   mapper(entry: ViewableEntry): Entry;
+  /** Applied to the whole grid every time it's rebuilt by `fromCells`. */
+  finalize?(grid: ViewableGrid<ViewableEntry>): ViewableGrid<Entry>;
 }
 
 export interface CluedGrid extends ViewableGrid<CluedEntry> {
@@ -162,10 +178,10 @@ export function retreatPosition<Entry extends ViewableEntry>(
     return { ...cell, dir: pos.dir };
   }
   if (grid.allowBlockEditing) {
-    const xincr = pos.dir === Direction.Across ? -1 : 0;
-    const yincr = pos.dir === Direction.Down ? -1 : 0;
-    if (pos.row + yincr >= 0 && pos.col + xincr >= 0) {
-      return { row: pos.row + yincr, col: pos.col + xincr, dir: pos.dir };
+    const incr = directionIncrement(pos.dir);
+    const prev = { row: pos.row - incr.row, col: pos.col - incr.col };
+    if (isInBounds(grid, prev)) {
+      return { ...prev, dir: pos.dir };
     }
     return pos;
   }
@@ -209,10 +225,10 @@ export function nextCell<Entry extends ViewableEntry>(
     return { ...cell, dir: pos.dir };
   }
   if (grid.allowBlockEditing) {
-    const xincr = pos.dir === Direction.Across ? 1 : 0;
-    const yincr = pos.dir === Direction.Down ? 1 : 0;
-    if (pos.row + yincr < grid.height && pos.col + xincr < grid.width) {
-      return { row: pos.row + yincr, col: pos.col + xincr, dir: pos.dir };
+    const incr = directionIncrement(pos.dir);
+    const next = { row: pos.row + incr.row, col: pos.col + incr.col };
+    if (isInBounds(grid, next)) {
+      return { ...next, dir: pos.dir };
     }
   }
   return pos;
@@ -285,9 +301,8 @@ export function moveToNextEntry<Entry extends ViewableEntry>(
 ): PosAndDir {
   const [currentEntry] = entryAtPosition(grid, pos);
   if (!currentEntry) {
-    const xincr = pos.dir === Direction.Across ? 1 : 0;
-    const yincr = pos.dir === Direction.Down ? 1 : 0;
-    let iincr = xincr + yincr * grid.width;
+    const incr = directionIncrement(pos.dir);
+    let iincr = incr.col + incr.row * grid.width;
     if (reverse) {
       iincr *= -1;
     }
@@ -675,14 +690,14 @@ export function gridWithBarToggled<
   return fromCells(removeExtraneousBars({ ...grid, vBars, hBars }));
 }
 
-export function getCluedAcrossAndDown(
+export function getCluedEntries(
   clueMap: Record<string, string[]>,
   entries: ViewableEntry[],
   sortedEntries: number[],
   markdownToHast: (text: string) => Root
-): [CluedEntry[], CluedEntry[]] {
+): CluedEntry[] {
   const wordCounts: Record<string, number> = {};
-  const cluedEntries = sortedEntries.map((entryidx) => {
+  return sortedEntries.map((entryidx) => {
     const e = entries[entryidx];
     if (!e) {
       throw new Error('Bad clue idx');
@@ -695,10 +710,29 @@ export function getCluedAcrossAndDown(
 
     return { ...e, clue: clueString, clueHast: markdownToHast(clueString) };
   });
-  return [
-    cluedEntries.filter((e) => e.direction === Direction.Across),
-    cluedEntries.filter((e) => e.direction === Direction.Down),
-  ];
+}
+
+export function groupByDirection<Entry extends EntryBase>(
+  entries: Entry[]
+): Map<Direction, Entry[]> {
+  const map = new Map<Direction, Entry[]>();
+  for (const e of entries) {
+    const list = map.get(e.direction) ?? [];
+    list.push(e);
+    map.set(e.direction, list);
+  }
+  return map;
+}
+
+/** Skip keys for the entries that have no clue in `rawClues`. */
+export function uncluedSkipKeys(
+  entries: ViewableEntry[],
+  rawClues: ClueT[]
+): string[] {
+  const clues = cluesByDirection(rawClues);
+  return entries
+    .filter((e) => !clues[e.direction]?.has(e.gridNumber))
+    .map(entrySkipKey);
 }
 
 export function getClueMap<Entry extends ViewableEntry>(
@@ -706,6 +740,7 @@ export function getClueMap<Entry extends ViewableEntry>(
   rawClues: ClueT[]
 ): Record<string, string[]> {
   const result: Record<string, string[]> = {};
+  const wordCounts = new Map<string, number>();
   const clues = cluesByDirection(rawClues);
 
   for (const entryIndex of grid.sortedEntries) {
@@ -718,22 +753,25 @@ export function getClueMap<Entry extends ViewableEntry>(
     if (cluesForDir === undefined) {
       throw new Error('oob');
     }
-    const clue = cluesForDir.get(entry.labelNumber);
+    const idx = wordCounts.get(entry.completedWord) ?? 0;
+    wordCounts.set(entry.completedWord, idx + 1);
+    const clue = cluesForDir.get(entry.gridNumber);
     if (!clue) {
       continue;
     }
-    const prevVal = result[entry.completedWord];
-    if (prevVal === undefined) {
-      result[entry.completedWord] = [clue];
-    } else {
-      prevVal.push(clue);
+    // Clues are matched to repeated words by position, so leave blanks for any
+    // earlier occurrences of this word that are unclued.
+    const cluesForWord = (result[entry.completedWord] ??= []);
+    while (cluesForWord.length < idx) {
+      cluesForWord.push('');
     }
+    cluesForWord.push(clue);
   }
   return result;
 }
 
-function cluesByDirection(rawClues: ClueT[]) {
-  const clues = [new Map<number, string>(), new Map<number, string>()];
+export function cluesByDirection(rawClues: ClueT[]) {
+  const clues = ALL_DIRECTIONS.map(() => new Map<number, string>());
   for (const clue of rawClues) {
     const cluesByDir = clues[clue.dir];
     if (cluesByDir === undefined) {
@@ -838,38 +876,110 @@ export function addClues<Entry extends ViewableEntry>(
   clueHasts: Root[] | ((c: string) => Root)
 ): CluedGrid {
   const clues = cluesByDirection(rawClues);
+  const oldToNew = new Map<number, number>();
+  const entries: CluedEntry[] = [];
 
-  function mapper(e: Entry): CluedEntry {
-    const cluesByDir = clues[e.direction];
+  for (const entry of grid.entries) {
+    const cluesByDir = clues[entry.direction];
     if (cluesByDir === undefined) {
       throw new Error('oob');
     }
-    const clue = cluesByDir.get(e.labelNumber);
+    const clue = cluesByDir.get(entry.gridNumber);
+    // Entries without a published clue are omitted (partial cluing).
     if (clue === undefined) {
-      throw new Error(
-        "Can't find clue for " + e.labelNumber + ' ' + e.direction
-      );
+      continue;
     }
+    // clueHasts arrays are built in filtered/clued order (same walk as here),
+    // not geometric entry.index order.
     const clueHast = Array.isArray(clueHasts)
-      ? clueHasts[e.index]
+      ? clueHasts[entries.length]
       : clueHasts(clue);
     if (clueHast === undefined) {
       throw new Error(
-        "Can't find hast for " + e.labelNumber + ' ' + e.direction
+        "Can't find hast for " + entry.gridNumber + ' ' + entry.direction
       );
     }
-    return { ...e, clue, clueHast };
+    oldToNew.set(entry.index, entries.length);
+    entries.push({
+      ...entry,
+      index: entries.length,
+      clue,
+      clueHast,
+    });
   }
 
-  const entries: CluedEntry[] = [];
-  for (const entry of grid.entries) {
-    entries.push(mapper(entry));
-  }
+  const entriesByCell = grid.entriesByCell.map((crosses) =>
+    crosses.map((cross) => {
+      if (cross.entryIndex === null) {
+        return cross;
+      }
+      const newIndex = oldToNew.get(cross.entryIndex);
+      if (newIndex === undefined) {
+        return emptyCross();
+      }
+      return { ...cross, entryIndex: newIndex };
+    })
+  );
+
   return {
     ...grid,
-    mapper: (e) => mapper(grid.mapper(e)),
+    mapper: (e) => ({
+      ...grid.mapper(e),
+      clue: '',
+      clueHast: { type: 'root', children: [] },
+    }),
+    // The mapper only sees one entry at a time, but unclued entries need to be
+    // dropped and the rest renumbered, so redo all of that on every rebuild.
+    finalize: (g) =>
+      addClues({ ...g, finalize: undefined }, rawClues, clueHasts),
     clues: rawClues,
-    entries,
+    entriesByCell,
+    ...numberEntries(grid.width, entries, () => true),
+    sortedEntries: getSortedEntries(entries),
+  };
+}
+
+/** Number, in order, the cells that start an entry for which `isNumbered`. */
+function numberEntries<Entry extends ViewableEntry>(
+  width: number,
+  entries: Entry[],
+  isNumbered: (entry: Entry) => boolean
+): { entries: Entry[]; cellLabels: Map<number, number> } {
+  const startIndex = (entry: Entry) => {
+    const start = entry.cells[0];
+    if (start === undefined) {
+      throw new Error('oob');
+    }
+    return start.row * width + start.col;
+  };
+  const starts = new Set(entries.filter(isNumbered).map(startIndex));
+  const cellLabels = new Map(
+    [...starts].sort((a, b) => a - b).map((cell, i) => [cell, i + 1])
+  );
+  return {
+    entries: entries.map((e) => ({
+      ...e,
+      labelNumber: cellLabels.get(startIndex(e)) ?? 0,
+    })),
+    cellLabels,
+  };
+}
+
+/**
+ * Renumber the grid so that only starts of non-skipped entries get a number,
+ * matching what solvers will see.
+ */
+export function relabelGridForSkips<
+  Entry extends ViewableEntry,
+  Grid extends ViewableGrid<Entry>,
+>(grid: Grid, skippedEntries: Set<string>): Grid {
+  return {
+    ...grid,
+    ...numberEntries(
+      grid.width,
+      grid.entries,
+      (e) => !skippedEntries.has(entrySkipKey(e))
+    ),
   };
 }
 
@@ -879,15 +989,17 @@ export function fromCells<
 >(
   input: Omit<
     Grid,
-    'entries' | 'entriesByCell' | 'sortedEntries' | 'cellLabels'
-  >
+    'entries' | 'entriesByCell' | 'sortedEntries' | 'cellLabels' | 'diagonals'
+  > & { diagonals?: boolean }
 ): Grid {
+  const diagonals = input.diagonals ?? false;
   const [baseEntries, entriesByCell] = entriesFromCells(
     input.width,
     input.height,
     input.cells,
     input.vBars,
-    input.hBars
+    input.hBars,
+    diagonals
   );
 
   const cellLabels = new Map<number, number>();
@@ -908,16 +1020,19 @@ export function fromCells<
       input.mapper({
         ...baseEntry,
         labelNumber: entryLabel,
+        gridNumber: entryLabel,
       })
     );
   }
-  return {
+  const grid = {
     ...input,
+    diagonals,
     sortedEntries: getSortedEntries(entries),
     entriesByCell,
     entries,
     cellLabels,
-  } as Grid; // TODO remove assertion after this is fixed: https://github.com/microsoft/TypeScript/issues/28884#issuecomment-448356158
+  } as unknown as Grid; // TODO remove assertion after this is fixed: https://github.com/microsoft/TypeScript/issues/28884#issuecomment-448356158
+  return grid.finalize ? (grid.finalize(grid) as Grid) : grid;
 }
 
 export function gridEqual(
