@@ -8,7 +8,15 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { Timestamp, addDoc, collection } from 'firebase/firestore';
+import {
+  Timestamp,
+  addDoc,
+  collection,
+  deleteField,
+  doc,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { DBPuzzleT } from '../lib/dbtypes.js';
 import { convertTimestamps } from '../lib/firebaseWrapper.js';
 import { getMockedPuzzle } from '../lib/getMockedPuzzle.js';
@@ -174,4 +182,44 @@ test('security rules should not allow publishing if non-user', async () => {
   const firestore = testEnv.unauthenticatedContext().firestore();
 
   await assertFails(addDoc(collection(firestore, 'c'), puzzle));
+});
+
+test('security rules should not allow publishing with server or admin fields set', async () => {
+  const firestore = testEnv
+    .authenticatedContext('fSEwJorvqOMK5UhNMHa4mu48izl1')
+    .firestore();
+
+  for (const fields of [
+    { tg_f: ['featured'] },
+    { lk: ['someone'] },
+    { rtg: { r: 2500, d: 50, u: 1 } },
+    { rfm: true },
+  ]) {
+    await assertFails(
+      addDoc(collection(firestore, 'c'), { ...puzzle, ...fields })
+    );
+  }
+});
+
+test('security rules should not allow the author to change or remove protected fields', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctxt) => {
+    await setDoc(doc(ctxt.firestore(), 'c', 'protected'), {
+      ...withComments,
+      dmd: '1/1/2027',
+      f: true,
+      tg_a: ['mini'],
+    });
+  });
+  const firestore = testEnv
+    .authenticatedContext('fSEwJorvqOMK5UhNMHa4mu48izl1')
+    .firestore();
+  const ref = doc(firestore, 'c', 'protected');
+
+  await assertSucceeds(updateDoc(ref, { t: 'New title' }));
+  for (const field of ['cs', 'dmd', 'f', 'tg_a']) {
+    await assertFails(updateDoc(ref, { [field]: deleteField() }));
+  }
+  await assertFails(updateDoc(ref, { tg_f: ['featured'] }));
+  await assertFails(updateDoc(ref, { lk: ['someone'] }));
+  await assertFails(updateDoc(ref, { rtg: { r: 2500, d: 50, u: 1 } }));
 });
