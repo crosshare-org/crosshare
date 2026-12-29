@@ -418,3 +418,57 @@ test('security rules should allow an admin to add cfm', async () => {
       .then((dr) => dr.update({ approved: true }))
   );
 });
+
+test('security rules should allow everything the comment form sends', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctxt) => {
+    await ctxt.firestore().collection('cp').doc('miked').set({ u: 'mike' });
+  });
+  const firestore = testEnv.authenticatedContext('mike').firestore();
+  const comment = {
+    c: 'comment text',
+    a: 'mike',
+    n: 'Mike',
+    t: 10.5,
+    ch: false,
+    do: true,
+    p: new Date(),
+    pid: 'puzzle',
+    rt: null,
+    un: 'MikeD',
+  };
+
+  await assertSucceeds(firestore.collection('cfm').add(comment));
+  await assertSucceeds(
+    firestore.collection('cfm').add({ ...comment, rt: 'parent' })
+  );
+});
+
+test('security rules should not allow extra fields on a comment', async () => {
+  const firestore = testEnv.authenticatedContext('mike').firestore();
+  const comment = { c: 'comment text', a: 'mike' };
+
+  await assertFails(
+    firestore
+      .collection('cfm')
+      .add({ ...comment, r: [{ c: 'not me', a: 'jared', i: 'fake' }] })
+  );
+  await assertFails(firestore.collection('cfm').add({ ...comment, r: 'x' }));
+  await assertFails(
+    firestore.collection('cfm').add({ ...comment, needsModeration: false })
+  );
+});
+
+test("security rules should not allow overwriting somebody else's comment", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctxt) => {
+    await ctxt
+      .firestore()
+      .collection('cfm')
+      .doc('pending')
+      .set({ c: 'comment text', a: 'jared' });
+  });
+  const firestore = testEnv.authenticatedContext('mike').firestore();
+
+  await assertFails(
+    firestore.collection('cfm').doc('pending').set({ c: 'replaced', a: 'mike' })
+  );
+});

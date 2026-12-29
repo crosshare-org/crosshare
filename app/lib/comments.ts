@@ -33,15 +33,15 @@ export async function moderateComments(
   reactions: ReactionT[]
 ) {
   // Puzzles cache so we only load each once
-  const puzzles: Record<string, DBPuzzleT> = {};
+  const puzzles = new Map<string, DBPuzzleT>();
   async function puzzleFromCache(pid: string): Promise<DBPuzzleT | null> {
-    const fromCache = puzzles[pid];
+    const fromCache = puzzles.get(pid);
     if (fromCache) {
       return fromCache;
     } else {
       try {
         const puzzle = await getFromDB('c', pid, DBPuzzleV);
-        puzzles[pid] = puzzle;
+        puzzles.set(pid, puzzle);
         return puzzle;
       } catch {
         return null;
@@ -70,9 +70,8 @@ export async function moderateComments(
       } else {
         const parent = findCommentById(puzzle.cs, comment.rt);
         if (parent === null) {
-          throw new Error('parent comment not found');
-        }
-        if (parent.r) {
+          console.error('parent comment not found, dropping', comment.i);
+        } else if (parent.r) {
           if (!parent.r.find((existing) => existing.i === comment.i)) {
             parent.r.push(comment);
           }
@@ -132,9 +131,14 @@ export async function moderateComments(
   }
 
   // Now we've merged and deleted, so update the puzzles:
-  for (const [puzzleId, dbPuzzle] of Object.entries(puzzles)) {
-    await getCollection('c')
-      .doc(puzzleId)
-      .update(toFirestore({ cs: dbPuzzle.cs || [], lk: dbPuzzle.lk || [] }));
+  for (const [puzzleId, dbPuzzle] of puzzles) {
+    try {
+      await getCollection('c')
+        .doc(puzzleId)
+        .update(toFirestore({ cs: dbPuzzle.cs || [], lk: dbPuzzle.lk || [] }));
+    } catch (e) {
+      // Don't let one puzzle keep the rest from being updated
+      console.error('error updating puzzle', puzzleId, e);
+    }
   }
 }
