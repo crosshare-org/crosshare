@@ -26,6 +26,7 @@ import { Timestamp } from '../lib/timestamp.js';
 // moderateComments loads puzzles using the client SDK, use the test db instead
 jest.unstable_mockModule('../lib/dbUtils.js', () => ({
   getFromDB: async (collection: string, id: string) =>
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     (await getCollection(collection).doc(id).get()).data(),
 }));
 const { moderateComments } = await import('../lib/comments.js');
