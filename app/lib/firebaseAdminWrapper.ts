@@ -72,7 +72,9 @@ export const getCollection = (c: string) => {
 export async function mapEachResult<N, A>(
   query: Query,
   validator: t.Decoder<unknown, A>,
-  mapper: (val: A, docid: string) => N
+  mapper: (val: A, docid: string) => N,
+  /** Log and skip malformed docs instead of rejecting. */
+  skipMalformed = false
 ): Promise<N[]> {
   const value = await query.get();
   const results: N[] = [];
@@ -84,6 +86,9 @@ export async function mapEachResult<N, A>(
     } else {
       console.error('bad doc: ', doc.id);
       console.error(PathReporter.report(validationResult).join(','));
+      if (skipMalformed) {
+        continue;
+      }
       return Promise.reject(new Error('Malformed content'));
     }
   }

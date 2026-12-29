@@ -60,7 +60,8 @@ export const autoModerator = functions.pubsub
       CommentForModerationV,
       (cfm, docId) => {
         return { ...cfm, i: docId };
-      }
+      },
+      true
     );
     console.log(`Got ${commentsForModeration.length} cfms`);
 
@@ -69,7 +70,8 @@ export const autoModerator = functions.pubsub
       CommentDeletionV,
       (cd, docId) => {
         return { ...cd, i: docId };
-      }
+      },
+      true
     );
     console.log(`Got ${deletions.length} deletions`);
 
@@ -111,7 +113,8 @@ export const autoModerator = functions.pubsub
     const reactions: ReactionT[] = await mapEachResult(
       getCollection('reaction'),
       ReactionV,
-      (r) => r
+      (r) => r,
+      true
     );
 
     console.log(`got ${reactions.length} reactions`);
