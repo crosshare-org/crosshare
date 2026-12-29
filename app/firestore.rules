@@ -197,7 +197,8 @@ service cloud.firestore {
       allow write: if request.auth.uid != null
         && isNonAnonymous()
         && request.auth.uid == request.resource.data.a
-        && !request.resource.data.keys().hasAny(["approved"])
+        && (resource == null || request.auth.uid == resource.data.a)
+        && request.resource.data.keys().hasOnly(["a", "c", "ch", "do", "n", "p", "pid", "rt", "t", "un"])
         && (
           !request.resource.data.keys().hasAny(["un"]) ||
           get(/databases/$(database)/documents/cp/$(request.resource.data.un.lower())).data.u == request.auth.uid
